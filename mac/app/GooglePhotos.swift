@@ -79,8 +79,8 @@ actor GooglePhotos {
         guard let session else { throw GoogleError("The photo selection has ended.") }
         var order: [String] = [], next: String?
         repeat {
-            var query = [URLQueryItem(name: "sessionId", value: session), URLQueryItem(name: "pageSize", value: "100")]
-            if let next { query.append(URLQueryItem(name: "pageToken", value: next)) }
+            var query = [("sessionId", session), ("pageSize", "100")]
+            if let next { query.append(("pageToken", next)) }
             let page: Page = try await call("GET", "/mediaItems", query)
             for item in page.mediaItems ?? [] where item.type != "VIDEO" { links[item.id] = item.mediaFile.baseUrl; order.append(item.id) }
             next = page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 }
@@ -123,13 +123,13 @@ actor GooglePhotos {
 
     // MARK: Requests
 
-    private func call<T: Decodable>(_ method: String, _ path: String, _ query: [URLQueryItem] = []) async throws -> T {
+    private func call<T: Decodable>(_ method: String, _ path: String, _ query: [(String, String)] = []) async throws -> T {
         try JSONDecoder().decode(T.self, from: try await send(method, path, query))
     }
 
-    private func send(_ method: String, _ path: String, _ query: [URLQueryItem]) async throws -> Data {
+    private func send(_ method: String, _ path: String, _ query: [(String, String)]) async throws -> Data {
         var url = URLComponents(string: endpoints.picker + path)!
-        if !query.isEmpty { url.queryItems = query }
+        if !query.isEmpty { url.percentEncodedQuery = Self.encode(query) }
         var request = URLRequest(url: url.url!)
         request.httpMethod = method
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
@@ -158,11 +158,11 @@ actor GooglePhotos {
         let redirect = "http://127.0.0.1:\(try await answer.start())"
         defer { answer.stop() }
         var page = URLComponents(string: endpoints.signIn)!
-        page.queryItems = [
-            .init(name: "client_id", value: client.id), .init(name: "redirect_uri", value: redirect), .init(name: "response_type", value: "code"),
-            .init(name: "scope", value: "https://www.googleapis.com/auth/photospicker.mediaitems.readonly"), .init(name: "state", value: state),
-            .init(name: "code_challenge", value: Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))), .init(name: "code_challenge_method", value: "S256"),
-        ]
+        page.percentEncodedQuery = Self.encode([
+            ("client_id", client.id), ("redirect_uri", redirect), ("response_type", "code"), ("state", state),
+            ("scope", "https://www.googleapis.com/auth/photospicker.mediaitems.readonly"),
+            ("code_challenge", Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))), ("code_challenge_method", "S256"),
+        ])
         open(page.url!)
         let reply = try await answer.wait(seconds: 300)
         guard reply["state"] == state, let code = reply["code"] else {
@@ -171,14 +171,18 @@ actor GooglePhotos {
         var request = URLRequest(url: URL(string: endpoints.token)!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        request.httpBody = Data([("client_id", client.id), ("client_secret", client.secret), ("code", code), ("code_verifier", verifier),
-                                 ("grant_type", "authorization_code"), ("redirect_uri", redirect)]
-            .map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: plain)!)" }.joined(separator: "&").utf8)
+        request.httpBody = Data(Self.encode([("client_id", client.id), ("client_secret", client.secret), ("code", code), ("code_verifier", verifier),
+                                             ("grant_type", "authorization_code"), ("redirect_uri", redirect)]).utf8)
         struct Token: Decodable { let access_token: String, expires_in: Double? }
         let (data, _) = try await web.data(for: request)
         guard let new = try? JSONDecoder().decode(Token.self, from: data) else { throw GoogleError("Google refused the sign-in. Check the client file.") }
         token = (new.access_token, Date().addingTimeInterval((new.expires_in ?? 3600) - 60))
+    }
+
+    /// Unlike URLComponents, this also encodes "+", which servers would read as a space.
+    private static func encode(_ fields: [(String, String)]) -> String {
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return fields.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: plain)!)" }.joined(separator: "&")
     }
 
     private static func random() -> String { base64URL(Data((0..<32).map { _ in UInt8.random(in: 0...255) })) }
