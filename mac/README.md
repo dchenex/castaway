@@ -10,8 +10,7 @@ Needs macOS 14 or newer and no particular browser on the Mac.
 1. Download **WiFiScreenShare.zip** from the [latest release](https://github.com/dchenex/castaway/releases/latest),
    unzip it, move the app to Applications and open it. macOS blocks it the first time because it is not signed with a paid Apple
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
-2. On an LG TV, click **Send to TV** and choose Allow on the TV the first time (it may call the
-   app "LG Remote App"). On any other TV, open the address the app shows, code included, in its
+2. On an LG TV, click **Send to TV** and choose Allow on the TV the first time. On any other TV, open the address the app shows, code included, in its
    web browser. The code and port stay the same, so you can bookmark it. If the address still
    changes, your router gave the Mac a new one; reserve one for it in the router's settings.
    The page starts by itself, and waits when the app is closed. Press OK for full screen and sound.

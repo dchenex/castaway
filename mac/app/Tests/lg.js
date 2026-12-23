@@ -17,9 +17,11 @@ const [bin, code] = process.argv.slice(2), ST = 'urn:lge-com:service:webos-secon
       const m = JSON.parse(raw);
       const welcome = () => { allowed = true; say({ type: 'registered', id: m.id, payload: { 'client-key': 'secret' } }); };
       if (m.type === 'register') {
+        if (m.payload.manifest.signatures || m.payload.manifest.signed) return say({ type: 'error', id: m.id, error: '403 Pairing rejected: blacklisted certificate detected' }); // as TVs from 2026 do
         if (m.payload['client-key'] === 'secret') return welcome();
         asked++; say({ type: 'response', id: m.id, payload: { pairingType: 'PROMPT', returnValue: true } }); setTimeout(welcome, 1500);
-      } else if (allowed && m.uri === 'ssap://system.launcher/open') { opened.push(m.payload.target); say({ type: 'response', id: m.id, payload: { returnValue: true } }); }
+      } else if (allowed && m.uri === 'ssap://system.launcher/open' && !opened.length) { opened.push(m.payload.target); say({ type: 'response', id: m.id, payload: { returnValue: true } }); }
+      else if (allowed && m.uri === 'ssap://com.webos.applicationManager/launch' && m.payload.id === 'com.webos.app.browser') { opened.push(m.payload.params.target); say({ type: 'response', id: m.id, payload: { returnValue: true } }); }
       else say({ type: 'error', id: m.id, error: '401 insufficient permissions' });
     });
   });
