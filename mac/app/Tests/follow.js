@@ -49,11 +49,11 @@ async function startZen(at) {
   await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
   const profile = path.join(dir, 'zen'); fs.mkdirSync(profile);
   const start = () => {
-    const o = new firefox.Options().setBinary(zen).addArguments('-headless', '-remote-allow-system-access', '-profile', profile);
+    const o = new firefox.Options().setBinary(zen).addArguments('-headless', '-profile', profile);
     o.setAcceptInsecureCerts(true);
     for (const [k, v] of Object.entries({ 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
       'network.stricttransportsecurity.preloadlist': false, 'security.cert_pinning.enforcement_level': 0 })) o.setPreference(k, v);
-    return new Builder().forBrowser('firefox').setFirefoxOptions(o).build();
+    return new Builder().forBrowser('firefox').setFirefoxOptions(o).setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access')).build();
   };
   let driver = await start();
   // Opens the file as the app does, and says what Zen answers.
