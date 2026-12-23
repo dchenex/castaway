@@ -57,7 +57,7 @@ if photoTest {
                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
     let file = NSMutableData()
     let writer = CGImageDestinationCreateWithData(file, "public.jpeg" as CFString, 1, nil)!
-    CGImageDestinationAddImage(writer, context.makeImage()!, [kCGImagePropertyOrientation: 6, kCGImageDestinationLossyCompressionQuality: 1.0] as CFDictionary)
+    CGImageDestinationAddImage(writer, context.makeImage()!, [kCGImagePropertyOrientation: 6 as Int, kCGImageDestinationLossyCompressionQuality: 1.0] as [CFString: Any] as CFDictionary)
     precondition(CGImageDestinationFinalize(writer))
     CVPixelBufferUnlockBaseAddress(raw, [])
     let started = Date()

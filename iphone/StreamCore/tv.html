@@ -20,7 +20,9 @@ p{max-width:75vw}
   function $(id) { return document.getElementById(id); }
   var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
   var source, sb, waiting, codec, run = 0, firstData = 0, max = 1080;
-  try { if (MediaSource.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
+  // iPhones only have the "managed" kind of this player.
+  var Player = window.MediaSource || window.ManagedMediaSource, managed = !window.MediaSource;
+  try { if (Player.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
   var stats = window.stats = { seeks: 0, audioPlayed: 0, audioResyncs: 0, audioDropped: 0, segments: 0 };
 
   function show(text) { $('panel').className = ''; $('status').textContent = text; }
@@ -28,8 +30,8 @@ p{max-width:75vw}
   $('begin').onclick = function () {
     $('begin').style.display = 'none';
     if (!code) return show('Add the 4-digit code to the end of the address, as the app shows it.');
-    if (!window.MediaSource || !window.fetch || !window.ReadableStream) {
-      return show('This TV\'s browser is too old to receive the stream. Try the browser on a streaming stick or game console.');
+    if (!Player || !window.fetch || !window.ReadableStream) {
+      return show('This browser cannot play the stream. Update it, or try a computer, a newer phone, a streaming stick or a game console.');
     }
     var AC = window.AudioContext || window.webkitAudioContext;
     try { ctx = new AC({ sampleRate: 44100 }); } catch (e) { try { ctx = new AC(); } catch (e2) {} }
@@ -42,7 +44,8 @@ p{max-width:75vw}
   function connect() {
     var me = ++run;
     show('Connecting…');
-    source = new MediaSource(); sb = null; codec = null; waiting = []; nextTime = 0; firstData = 0;
+    source = new Player(); sb = null; codec = null; waiting = []; nextTime = 0; firstData = 0;
+    if (managed) video.disableRemotePlayback = true; // required before a managed player will start
     video.src = URL.createObjectURL(source);
     source.addEventListener('sourceopen', feed);
     fetch('/stream?code=' + encodeURIComponent(code) + '&max=' + max).then(function (r) {

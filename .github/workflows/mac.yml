@@ -33,11 +33,12 @@ jobs:
       - name: Stream a drawn screen to a simulated TV
         if: ${{ !cancelled() }}
         run: |
-          npm i --no-save playwright >/dev/null && npx playwright install chromium >/dev/null
+          npm i --no-save playwright >/dev/null && npx playwright install chromium webkit >/dev/null
           node mac/app/Tests/tv.js mac/app/build/feed iphone/StreamCore/tv.html
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html photo
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html strip
+          node mac/app/Tests/tv.js mac/app/build/feed iphone/StreamCore/tv.html webkit
   browser-version:
     runs-on: ubuntu-latest
     timeout-minutes: 10

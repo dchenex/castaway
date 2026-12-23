@@ -1,15 +1,18 @@
 // Watches the drawn phone screen as a TV would and checks every orientation arrives upright.
-const { chromium } = require('playwright');
+const playwright = require('playwright');
 const { spawn } = require('child_process');
 const assert = require('assert');
 (async () => {
-  const [bin, page] = process.argv.slice(2);
+  const [bin, page, engine = 'chromium'] = process.argv.slice(2);
   const feed = spawn(bin, [page], { stdio: ['ignore', 'pipe', 'inherit'] });
   const port = String(await new Promise((r) => feed.stdout.once('data', r))).trim().split(' ')[1];
-  const browser = await chromium.launch();
+  const browser = await playwright[engine].launch();
   try {
     const tv = await browser.newPage(), seen = new Set(), errors = [];
     tv.on('pageerror', (e) => errors.push(e.message)); tv.on('console', (m) => errors.push(m.text()));
+    if (engine === 'webkit') await tv.addInitScript(() => { // an iPhone has only the managed player
+      if (!window.ManagedMediaSource) console.log('no ManagedMediaSource here'); else delete window.MediaSource;
+    });
     await tv.goto(`http://127.0.0.1:${port}/4821`); await tv.click('#begin');
     await tv.waitForFunction(() => document.getElementById('panel').className === 'off', null, { timeout: 15000 });
     for (let i = 0; i < 90; i++) {
