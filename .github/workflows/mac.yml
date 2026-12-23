@@ -19,7 +19,7 @@ jobs:
       - name: Open the app and check it serves, then quits cleanly
         run: |
           mkdir /tmp/try && ditto -x -k mac/app/build/WiFiScreenShare.zip /tmp/try
-          APP="/tmp/try/Wi-Fi Screen Share.app"; lipo -archs "$APP/Contents/MacOS/WiFiScreenShare" "$APP/Contents/Resources/node"
+          APP="/tmp/try/Wi-Fi Screen Share.app"; for f in MacOS/WiFiScreenShare Resources/node; do lipo "$APP/Contents/$f" -verify_arch arm64 x86_64; done
           NO_OPEN=1 "$APP/Contents/MacOS/WiFiScreenShare" & PID=$!
           for i in $(seq 30); do curl -sf localhost:8080 -o page.html && break; sleep 1; done
           grep -q "Share this screen" page.html
