@@ -7,10 +7,16 @@ import VideoToolbox
 /// Scales and turns each screen picture for the TV, then compresses it with the phone's video chip.
 /// iOS stops a broadcast that uses more than about 50 MB, so at most one captured picture is kept.
 final class VideoPipeline {
-    private static let maxWidth = 1920, maxHeight = 1080
-    private static let minFrameGap = 0.030 // about 30 pictures a second
+    struct Quality: Equatable {
+        var maxWidth: Int, maxHeight: Int, fps: Int, bitrate: Int
+        static let phone = Quality(maxWidth: 1920, maxHeight: 1080, fps: 30, bitrate: 8_000_000)
+        static let smooth = Quality(maxWidth: 1920, maxHeight: 1080, fps: 30, bitrate: 16_000_000)
+        /// For pictures: every pixel up to 4K, with fewer and better frames.
+        static let sharp = Quality(maxWidth: 3840, maxHeight: 2160, fps: 15, bitrate: 40_000_000)
+    }
 
-    private let server: StreamServer, bitrate: Int
+    private let server: StreamServer
+    private var quality: Quality
     private let queue = DispatchQueue(label: "video")
     private let muxLock = NSLock()
     private let muxer = FMP4Writer()
@@ -27,9 +33,9 @@ final class VideoPipeline {
     private var rotator: VTPixelRotationSession?
     private var scaledPool: Pool?, rotatedPool: Pool?
 
-    init(server: StreamServer, bitrate: Int = 8_000_000) {
+    init(server: StreamServer, quality: Quality = .phone) {
         self.server = server
-        self.bitrate = bitrate
+        self.quality = quality
         VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &scaler)
         VTPixelRotationSessionCreate(kCFAllocatorDefault, &rotator)
         // iOS sends nothing while the screen is still. Repeat the last picture so the TV
@@ -40,6 +46,13 @@ final class VideoPipeline {
         timer.resume()
         repeater = timer
     }
+
+    func setQuality(_ new: Quality) {
+        queue.sync { if new != quality { quality = new; closeEncoder() } }
+    }
+
+    /// The size being sent, or nil when nothing is.
+    var sentSize: (width: Int, height: Int)? { queue.sync { encoder == nil || paused ? nil : encoderSize } }
 
     func requestKeyFrame() { queue.async { self.needsKey = true } }
 
@@ -52,7 +65,7 @@ final class VideoPipeline {
         queue.sync {
             guard !paused else { return }
             last = (image, orientation)
-            guard (time - lastTime).seconds >= Self.minFrameGap else { return }
+            guard (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
             encode(image, orientation, time)
         }
     }
@@ -102,7 +115,9 @@ final class VideoPipeline {
         }
         let sideways = rotation == kVTRotation_CW90 || rotation == kVTRotation_CCW90
         let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
-        let limitW = sideways ? Self.maxHeight : Self.maxWidth, limitH = sideways ? Self.maxWidth : Self.maxHeight
+        let tvHeight = server.viewerMaxHeight // a TV that cannot play 4K gets 1080p
+        let maxW = min(quality.maxWidth, tvHeight * 16 / 9), maxH = min(quality.maxHeight, tvHeight)
+        let limitW = sideways ? maxH : maxW, limitH = sideways ? maxW : maxH
         let scale = min(1, Double(limitW) / Double(w), Double(limitH) / Double(h))
         let sw = Int(Double(w) * scale) & ~1, sh = Int(Double(h) * scale) & ~1
 
@@ -134,9 +149,9 @@ final class VideoPipeline {
         func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(session, key: key, value: value) }
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
-        set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_4_0)
-        set(kVTCompressionPropertyKey_ExpectedFrameRate, 30 as CFNumber)
-        set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
+        set(kVTCompressionPropertyKey_ProfileLevel, quality.maxHeight > 1080 ? kVTProfileLevel_H264_High_AutoLevel : kVTProfileLevel_H264_Main_4_0)
+        set(kVTCompressionPropertyKey_ExpectedFrameRate, quality.fps as CFNumber)
+        set(kVTCompressionPropertyKey_AverageBitRate, quality.bitrate as CFNumber)
         set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 4 as CFNumber)
         VTCompressionSessionPrepareToEncodeFrames(session)
         encoder = session

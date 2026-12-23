@@ -3,10 +3,11 @@
 import AVFoundation
 import ImageIO
 
-let server = StreamServer(page: try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), code: "4821")
-let video = VideoPipeline(server: server)
+let server = StreamServer(page: try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), code: "4821", maxBacklog: 16_000_000)
+let sharp = CommandLine.arguments.count > 2 // a Mac screen at full size instead of a turning phone
+let video = VideoPipeline(server: server, quality: sharp ? .sharp : .phone)
 server.onNeedsKeyFrame = { video.requestKeyFrame() }
-print("port", try! server.start(first: 8400)); fflush(stdout)
+print("port", try! server.start(first: sharp ? 8500 : 8400)); fflush(stdout)
 
 func picture(_ w: Int, _ h: Int) -> CVPixelBuffer {
     var made: CVPixelBuffer?
@@ -39,13 +40,19 @@ func tone(at time: CMTime, frames: Int) -> CMSampleBuffer {
     return sample!
 }
 
-let phone = picture(1290, 2796)
+let phone = sharp ? picture(3024, 1964) : picture(1290, 2796)
+if sharp { // black and white lines one pixel wide: the finest detail a picture can have
+    CVPixelBufferLockBaseAddress(phone, [])
+    let base = CVPixelBufferGetBaseAddress(phone)!.assumingMemoryBound(to: UInt32.self), row = CVPixelBufferGetBytesPerRow(phone) / 4
+    for y in 1200..<1500 { for x in 1500..<2100 { base[y * row + x] = x % 2 == 0 ? 0xFF000000 : 0xFFFFFFFF } }
+    CVPixelBufferUnlockBaseAddress(phone, [])
+}
 let turns: [CGImagePropertyOrientation] = [.up, .right, .left, .down]
 let clock = CMClockGetHostTimeClock(), began = CMClockGetTime(clock)
 var soundAt = began, tick = 0
 while tick < 30 * 60 {
     let now = CMClockGetTime(clock), t = (now - began).seconds
-    video.capture(phone, orientation: turns[Int(t / 4) % 4], time: now)
+    video.capture(phone, orientation: sharp ? .up : turns[Int(t / 4) % 4], time: now)
     while soundAt < now {
         server.sendAudio(tone(at: soundAt, frames: 960), timedBy: video)
         soundAt = soundAt + CMTime(value: 960, timescale: 48000)

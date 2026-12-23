@@ -9,6 +9,18 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var status = "Starting…"
     @Published private(set) var needsPermission = false
 
+    /// Pictures first, or motion first. Changing it takes effect at once.
+    @Published var sharpest = UserDefaults.standard.object(forKey: "sharpest") as? Bool ?? true {
+        didSet {
+            guard sharpest != oldValue else { return }
+            UserDefaults.standard.set(sharpest, forKey: "sharpest")
+            feed?.video.setQuality(quality)
+            if isSharing, let filter { Task { await share(filter) } }
+        }
+    }
+    private var quality: VideoPipeline.Quality { sharpest ? .sharp : .smooth }
+    private var filter: SCContentFilter?
+
     private var feed: Feed?
     private var stream: SCStream?
     private var port: UInt16 = 0
@@ -23,9 +35,9 @@ final class Sharer: NSObject, ObservableObject {
         defaults.set(code, forKey: "code")
         do {
             guard let url = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
-            let server = StreamServer(page: try Data(contentsOf: url), code: code)
+            let server = StreamServer(page: try Data(contentsOf: url), code: code, maxBacklog: 16_000_000)
             port = try server.start()
-            feed = Feed(server: server)
+            feed = Feed(server: server, quality: quality)
         } catch {
             problem = "Could not start sharing on this network: \(error)"
         }
@@ -53,14 +65,18 @@ final class Sharer: NSObject, ObservableObject {
 
     private func share(_ filter: SCContentFilter) async {
         guard let feed else { return }
+        self.filter = filter
         if let old = stream { stream = nil; try? await old.stopCapture() }
         let size = filter.contentRect.size, pixels = CGFloat(filter.pointPixelScale)
-        let scale = min(1, 1920 / (size.width * pixels), 1080 / (size.height * pixels))
+        let scale = min(1, CGFloat(quality.maxWidth) / (size.width * pixels), CGFloat(quality.maxHeight) / (size.height * pixels))
         let settings = SCStreamConfiguration()
         settings.width = max(2, Int(size.width * pixels * scale) & ~1)
         settings.height = max(2, Int(size.height * pixels * scale) & ~1)
         settings.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        settings.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        settings.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(quality.fps))
+        settings.captureResolution = .best
+        settings.colorSpaceName = CGColorSpace.sRGB
+        settings.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         settings.queueDepth = 6
         settings.capturesAudio = true
         settings.sampleRate = 48000
@@ -111,7 +127,7 @@ final class Sharer: NSObject, ObservableObject {
         let tvs = feed?.server.viewerCount ?? 0
         let text: String
         if let problem { text = problem }
-        else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")." }
+        else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
         else { text = tvs == 0 ? "Not sharing." : "Your TV is connected. Choose what to show." }
         if text != status { status = text }
     }
@@ -137,11 +153,11 @@ extension Sharer: SCStreamDelegate {
 final class Feed: NSObject, SCStreamOutput {
     let server: StreamServer
     let videoQueue = DispatchQueue(label: "capture.video"), audioQueue = DispatchQueue(label: "capture.audio")
-    private let video: VideoPipeline
+    let video: VideoPipeline
 
-    init(server: StreamServer) {
+    init(server: StreamServer, quality: VideoPipeline.Quality) {
         self.server = server
-        video = VideoPipeline(server: server, bitrate: 16_000_000) // sharp text needs more than a phone does
+        video = VideoPipeline(server: server, quality: quality)
         super.init()
         server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
     }

@@ -34,6 +34,10 @@ struct ContentView: View {
                         .keyboardShortcut(.defaultAction)
                     if sharer.isSharing { Button("Stop sharing", role: .destructive) { sharer.stop() } }
                 }.controlSize(.large)
+                Picker("Best for", selection: $sharer.sharpest) {
+                    Text("Pictures and text (up to 4K)").tag(true)
+                    Text("Video (smooth 1080p)").tag(false)
+                }.pickerStyle(.radioGroup).padding(.vertical, 6)
                 Text("Sound is included. Mute your Mac if you hear it twice.").font(.caption).foregroundStyle(.secondary)
             }
             Divider()

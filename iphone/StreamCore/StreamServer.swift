@@ -17,14 +17,14 @@ final class StreamServer {
     enum Packet: UInt8 { case codec = 1, setup, video, audio, ping }
     struct SocketError: Error { let step: String, code: Int32 }
 
-    private static let maxConnections = 24, maxViewers = 4, maxBacklog = 4_000_000
+    private static let maxConnections = 24, maxViewers = 4
 
     private final class Viewer {
         let ready = NSCondition()
-        var queue: [Data] = [], backlog = 0, needsKey = true, closed = false
+        var queue: [Data] = [], backlog = 0, needsKey = true, closed = false, maxHeight = 1080
     }
 
-    private let page: Data, code: String
+    private let page: Data, code: String, maxBacklog: Int
     private let lock = NSLock()
     private var viewers: [ObjectIdentifier: Viewer] = [:]
     private var setup: [Data] = []
@@ -34,7 +34,13 @@ final class StreamServer {
     /// Called when a TV needs a complete picture to start from.
     var onNeedsKeyFrame: () -> Void = {}
 
-    init(page: Data, code: String) { self.page = page; self.code = code }
+    /// `maxBacklog` is how many unsent bytes a slow TV may pile up before the stream skips ahead.
+    init(page: Data, code: String, maxBacklog: Int = 4_000_000) {
+        self.page = page; self.code = code; self.maxBacklog = maxBacklog
+    }
+
+    /// The tallest picture that every connected TV says it can play.
+    var viewerMaxHeight: Int { lock.lock(); defer { lock.unlock() }; return viewers.values.map(\.maxHeight).min() ?? 1080 }
 
     var viewerCount: Int { lock.lock(); defer { lock.unlock() }; return viewers.count }
 
@@ -91,7 +97,7 @@ final class StreamServer {
         var askForKey = false
         for v in all {
             v.ready.lock()
-            if v.backlog > Self.maxBacklog { // Wi-Fi cannot keep up: skip ahead instead of falling behind
+            if v.backlog > maxBacklog { // Wi-Fi cannot keep up: skip ahead instead of falling behind
                 v.queue.removeAll(); v.backlog = 0; v.needsKey = true; askForKey = !isKey
             }
             if isKey { v.needsKey = false; v.queue += setup }
@@ -150,10 +156,12 @@ final class StreamServer {
 
     private func stream(_ fd: Int32, query: String) {
         let viewer = Viewer(), key = ObjectIdentifier(viewer)
+        let fields = query.split(separator: "&")
+        if fields.contains("max=2160") { viewer.maxHeight = 2160 }
         lock.lock()
         var refusal: String?
         if Date() < lockedUntil { refusal = "429 Too Many Requests" }
-        else if query != "code=\(code)" {
+        else if !fields.contains("code=\(code)") {
             refusal = "403 Forbidden"
             wrongCodes += 1
             if wrongCodes >= 5 { wrongCodes = 0; lockedUntil = Date().addingTimeInterval(30) } // stops code guessing

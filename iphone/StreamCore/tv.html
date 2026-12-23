@@ -19,7 +19,8 @@ p{max-width:75vw}
   'use strict';
   function $(id) { return document.getElementById(id); }
   var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
-  var source, sb, waiting, codec, run = 0;
+  var source, sb, waiting, codec, run = 0, firstData = 0, max = 1080;
+  try { if (MediaSource.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
   var stats = window.stats = { seeks: 0, audioPlayed: 0, audioResyncs: 0, audioDropped: 0, segments: 0 };
 
   function show(text) { $('panel').className = ''; $('status').textContent = text; }
@@ -41,10 +42,10 @@ p{max-width:75vw}
   function connect() {
     var me = ++run;
     show('Connecting…');
-    source = new MediaSource(); sb = null; codec = null; waiting = []; nextTime = 0;
+    source = new MediaSource(); sb = null; codec = null; waiting = []; nextTime = 0; firstData = 0;
     video.src = URL.createObjectURL(source);
     source.addEventListener('sourceopen', feed);
-    fetch('/stream?code=' + encodeURIComponent(code)).then(function (r) {
+    fetch('/stream?code=' + encodeURIComponent(code) + '&max=' + max).then(function (r) {
       if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
@@ -60,27 +61,30 @@ p{max-width:75vw}
   }
 
   function read(reader, me) {
-    var buf = new Uint8Array(0);
+    var buf = new Uint8Array(0), parts = [], held = 0, need = 5;
     return reader.read().then(function step(r) {
       if (me !== run) { reader.cancel(); return; }
       if (r.done) throw new Error('ended');
-      var joined = new Uint8Array(buf.length + r.value.length);
-      joined.set(buf); joined.set(r.value, buf.length); buf = joined;
+      parts.push(r.value); held += r.value.length;
+      if (held < need) return reader.read().then(step); // join a big picture once, not per piece
+      var joined = new Uint8Array(held), to = 0;
+      for (var i = 0; i < parts.length; i++) { joined.set(parts[i], to); to += parts[i].length; }
+      buf = joined; need = 5;
       var at = 0, view = new DataView(buf.buffer);
       while (buf.length - at >= 5) {
         var size = view.getUint32(at + 1);
-        if (buf.length - at < 5 + size) break;
+        if (buf.length - at < 5 + size) { need = 5 + size; break; }
         packet(buf[at], buf.slice(at + 5, at + 5 + size));
         at += 5 + size;
       }
-      buf = buf.slice(at);
+      parts = [buf.slice(at)]; held = buf.length - at;
       return reader.read().then(step);
     });
   }
 
   function packet(type, data) {
     if (type === 1) codec = String.fromCharCode.apply(null, data);
-    else if (type === 2 || type === 3) { waiting.push(data); feed(); }
+    else if (type === 2 || type === 3) { if (!firstData) firstData = Date.now(); waiting.push(data); feed(); }
     else if (type === 4) sound(data);
   }
 
@@ -92,12 +96,23 @@ p{max-width:75vw}
         sb.addEventListener('updateend', feed);
       }
       if (sb.updating) return;
-      if (sb.buffered.length && video.currentTime - sb.buffered.start(0) > 20) {
-        return sb.remove(0, video.currentTime - 10); // keep the TV's memory small
+      if (sb.buffered.length && video.currentTime - sb.buffered.start(0) > 12) {
+        return sb.remove(0, video.currentTime - 6); // keep the TV's memory small
       }
       if (waiting.length) { sb.appendBuffer(waiting.shift()); stats.segments++; }
     } catch (e) { console.log('player', e.message); retry(run, 1000); }
   }
+
+  // Some TVs claim to play 4K and then cannot. Ask for 1080p instead.
+  function lower() {
+    if (max === 1080) return false;
+    max = 1080; run++; setTimeout(connect, 200);
+    return true;
+  }
+  video.addEventListener('error', function () { if (video.error && firstData && !lower()) retry(run, 2000); });
+  setInterval(function () {
+    if (firstData && Date.now() - firstData > 10000 && video.readyState < 2 && !video.currentTime) lower();
+  }, 1000);
 
   // Stay close to live: jump if far behind, play slightly fast if a little behind.
   setInterval(function () {
