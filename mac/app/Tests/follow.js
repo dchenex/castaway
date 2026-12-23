@@ -38,24 +38,42 @@ async function startChrome(at) {
   };
 }
 
-// Adds the add-on for good, restarts Zen, and carries on with what survived.
+// Adds the add-on the way the app tells people to, restarts Zen, and carries on with what survived.
 async function startZen(at) {
   const { Builder } = require('selenium-webdriver'), firefox = require('selenium-webdriver/firefox');
-  const proxy = http.createServer().on('connect', (q, socket, head) => { // sends Google's names to the stand-in
+  const proxy = http.createServer().on('connect', (q, socket, head) => { // sends Google's names to the stand-in, and nothing else anywhere
+    if (!/^(photos\.google\.com|[\w.-]+\.usercontent\.google\.com):443$/.test(q.url)) return socket.destroy();
     const to = require('net').connect(at, '127.0.0.1', () => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); to.write(head); to.pipe(socket).pipe(to); });
     to.on('error', () => socket.destroy()); socket.on('error', () => to.destroy());
   });
   await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
   const profile = path.join(dir, 'zen'); fs.mkdirSync(profile);
   const start = () => {
-    const o = new firefox.Options().setBinary(zen).addArguments('-headless', '-profile', profile);
+    const o = new firefox.Options().setBinary(zen).addArguments('-headless', '-remote-allow-system-access', '-profile', profile);
     o.setAcceptInsecureCerts(true);
-    for (const [k, v] of Object.entries({ 'xpinstall.signatures.required': false, 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
+    for (const [k, v] of Object.entries({ 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
       'network.stricttransportsecurity.preloadlist': false, 'security.cert_pinning.enforcement_level': 0 })) o.setPreference(k, v);
     return new Builder().forBrowser('firefox').setFirefoxOptions(o).build();
   };
   let driver = await start();
-  console.log('browser', (await driver.getCapabilities()).get('browserVersion'), 'added', await driver.installAddon(path.resolve(extension), false));
+  // Opens the file as the app does, and says what Zen answers.
+  const openFile = async () => {
+    await driver.executeScript(`for (const n of [...PopupNotifications.panel.children]) n.notification?.remove();
+      openTrustedLinkIn(arguments[0], 'tab')`, require('url').pathToFileURL(path.resolve(extension)).href);
+    return driver.wait(() => driver.executeScript(`const n = PopupNotifications.panel.firstElementChild;
+      return PopupNotifications.panel.state === 'open' && n && !/progress/.test(n.id) ? n.id + ': ' + n.textContent.replace(/\\s+/g, ' ').trim().slice(0, 200) : null`), 20000);
+  };
+  await driver.setContext('chrome');
+  console.log('browser', (await driver.getCapabilities()).get('browserVersion'), 'signatures required:', await driver.executeScript("return Services.prefs.getBoolPref('xpinstall.signatures.required')"));
+  console.log('before changing the setting |', await openFile());
+  await driver.executeScript("Services.prefs.setBoolPref('xpinstall.signatures.required', false)"); // what about:config does
+  const asked = await openFile(); console.log('after |', asked);
+  assert(/^addon-webext-permissions/.test(asked), asked);
+  await driver.sleep(1500); // the button ignores very early clicks
+  await driver.executeScript("PopupNotifications.panel.firstElementChild.button.click()");
+  await driver.wait(() => driver.executeAsyncScript(`const done = arguments[0];
+    ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs').AddonManager.getAddonByID('photos@wifi-screen-share').then((a) => done(!!a?.isActive))`), 20000);
+  console.log('added; restarting');
   await driver.quit(); driver = await start();
   return {
     open: async (url) => { await driver.switchTo().newWindow('tab'); await driver.get(url); },
