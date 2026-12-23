@@ -1,5 +1,5 @@
 // The only two settings you need to change.
 // APP_ID: any name nobody else uses, in this style.
-APP_ID = com.example.screentotv
+APP_ID = com.dchen.screentotv
 // DEVELOPMENT_TEAM: your Apple team ID. Or leave it and pick your team in Xcode for both targets.
-DEVELOPMENT_TEAM =
+DEVELOPMENT_TEAM = DCHEN
