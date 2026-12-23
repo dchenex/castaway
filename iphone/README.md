@@ -5,7 +5,7 @@ No AirPlay, no computer while streaming, and nothing to install on the TV.
 
 **Status:** first version. The streaming code and TV page are tested against a
 simulated TV. The parts that need Apple's tools (screen capture, rotation, video
-compression, the app's screen) have not been compiled or run yet.
+compression, the app's screen) compile with Xcode but have not been run on an iPhone yet.
 
 ## Put it on your iPhone (once)
 

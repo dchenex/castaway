@@ -1,0 +1,32 @@
+name: Build Mac app
+on:
+  push:
+    paths: ['mac/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: mac/app/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WiFiScreenShare
+          path: mac/app/build/WiFiScreenShare.zip
+      - name: Open the app and check it serves, then quits cleanly
+        run: |
+          mkdir /tmp/try && ditto -x -k mac/app/build/WiFiScreenShare.zip /tmp/try
+          APP="/tmp/try/Wi-Fi Screen Share.app"; lipo -archs "$APP/Contents/MacOS/WiFiScreenShare" "$APP/Contents/Resources/node"
+          NO_OPEN=1 "$APP/Contents/MacOS/WiFiScreenShare" & PID=$!
+          for i in $(seq 30); do curl -sf localhost:8080 -o page.html && break; sleep 1; done
+          grep -q "Share this screen" page.html
+          IP=$(ipconfig getifaddr en0 || true); [ -z "$IP" ] || { curl -sf "http://$IP:8080" | grep -q "Press OK to get ready" && echo "TV page ok at LAN address"; }
+          kill -9 $PID; sleep 2
+          if curl -sf localhost:8080 >/dev/null; then echo "server outlived the app"; exit 1; fi
+          echo "stops with the app"
+      - name: Stream end to end on macOS
+        run: |
+          cd mac && npm i --no-save playwright >/dev/null && npx playwright install chromium >/dev/null && node test/e2e.js

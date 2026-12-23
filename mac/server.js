@@ -153,6 +153,9 @@ const server = http.createServer((req, res) => {
   fail(res, 404);
 });
 
+// The Mac app holds our input open. When the app goes away, so do we.
+if (process.env.EXIT_WITH_PARENT) process.stdin.on('end', () => process.exit()).resume();
+
 let port = FIRST_PORT;
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE' && port < FIRST_PORT + 10) return server.listen(++port);

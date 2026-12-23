@@ -3,7 +3,14 @@
 Shows your computer's screen, with sound, on a TV on the same Wi-Fi. Nothing is
 installed on the TV, and the stream never leaves your network.
 
-## Use it
+## The Mac app
+
+Download **WiFiScreenShare** from the latest "Build Mac app" run on GitHub (Actions tab),
+unzip it and open it. Nothing else to install. macOS blocks it the first time because it
+is not signed with a paid Apple account: go to System Settings > Privacy & Security and
+click **Open Anyway**. Then follow steps 3 and 4 below. Closing its window stops sharing.
+
+## Without the app (Mac or Windows)
 
 1. Install [Node.js](https://nodejs.org) 18 or newer on the computer (once).
 2. Open a terminal in this folder and run `node server.js`. A page opens in your
