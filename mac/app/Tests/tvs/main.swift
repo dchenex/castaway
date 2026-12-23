@@ -12,7 +12,7 @@ Task { @MainActor in
         if last.isEmpty { print("found \(tv.name), remembered: \(tv.key != nil)"); tvs.send(tv, path: CommandLine.arguments[2]) }
         let note = tvs.notes[tv.id] ?? ""
         if note != last { print(note); last = note }
-        if !last.isEmpty && !tvs.busy.contains(tv.id) { exit(last == "Opened on the TV." ? 0 : 1) }
+        if !last.isEmpty && !tvs.busy.contains(tv.id) { exit(last.hasPrefix("Opened.") ? 0 : 1) }
     }
     print("no TV found"); exit(1)
 }
