@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 CORE="../../iphone"; SHARED=("$CORE"/StreamCore/*.swift "$CORE"/Video/VideoPipeline.swift "$CORE"/Broadcast/SampleAudio.swift)
 rm -rf build; mkdir build
+version() { plutil -extract version raw "../extension/$1.json"; }
+[ "$(version manifest)" = "$(version manifest-firefox)" ] || { echo "The two extension manifests need the same version."; exit 1; }
 APP="build/Wi-Fi Screen Share.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 for arch in arm64 x86_64; do

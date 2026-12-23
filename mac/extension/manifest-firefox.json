@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Wi-Fi Screen Share: photos",
-  "version": "0.8",
+  "version": "0.9",
   "description": "Shows the photo you have open in Google Photos on your TV, through the Wi-Fi Screen Share app on this Mac.",
   "browser_specific_settings": {
     "gecko": {

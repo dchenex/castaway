@@ -75,6 +75,16 @@ struct FollowView: View {
             Text("Use your Mac as normal. Only a photo you open in Google Photos goes to the TV.").fixedSize(horizontal: false, vertical: true)
             if photos.isLinked {
                 Label("Connected to Google Photos", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                switch photos.outdated {
+                case .zen:
+                    HStack {
+                        Text("The add-on in Zen is out of date.")
+                        Button("Update it…") { attempt(BrowserExtension.addToZen) }
+                    }
+                case .chrome:
+                    Text("The extension is out of date. In Chrome, open chrome://extensions, click its reload arrow, then reload Google Photos.").fixedSize(horizontal: false, vertical: true)
+                case nil: EmptyView()
+                }
                 ZStack {
                     Color.black
                     if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
@@ -104,8 +114,8 @@ struct FollowView: View {
                         attempt { try BrowserExtension.saveForChrome(); NSWorkspace.shared.activateFileViewerSelecting([BrowserExtension.folder]) }
                     }
                 }
-                if let trouble { Text(trouble).foregroundStyle(.red) }
             }
+            if let trouble { Text(trouble).foregroundStyle(.red) }
         }
     }
 }

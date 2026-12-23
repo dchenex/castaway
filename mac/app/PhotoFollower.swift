@@ -8,6 +8,9 @@ final class PhotoFollower: ObservableObject {
     @Published private(set) var problem: String?
     /// Whether the extension has been heard from lately.
     @Published private(set) var isLinked = false
+    /// Where the extension is older than the one this app came with, if it is.
+    enum Outdated { case chrome, zen }
+    @Published private(set) var outdated: Outdated?
 
     var show: (CVPixelBuffer) -> Void = { _ in }
     private(set) var isOn = false
@@ -34,6 +37,10 @@ final class PhotoFollower: ObservableObject {
 
     private func receive(_ message: PhotoLink.Message, _ new: Int) -> String {
         lastHeard = Date()
+        if case .beat(let version, let inChrome) = message {
+            let old: Outdated? = version == BrowserExtension.version ? nil : inChrome ? .chrome : .zen
+            if old != outdated { outdated = old }
+        }
         guard isOn else { return "off" }
         switch message {
         case .beat:
@@ -72,6 +79,9 @@ final class PhotoFollower: ObservableObject {
 enum BrowserExtension {
     static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Wi-Fi Screen Share Extension", isDirectory: true)
     static var zen: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.zen-browser.zen") }
+
+    static let version = Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: "extension")
+        .flatMap { try? JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as? [String: Any] }?["version"] as? String
 
     /// Opens the add-on file in Zen, which asks whether to add it.
     static func addToZen() throws {

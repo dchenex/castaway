@@ -9,7 +9,7 @@ const at4K = (src) => src.replace(/=([^=/?]*)(\?.*)?$/, (all, size, rest = '') =
   /(^|-)[wh]\d+/.test(size) ? `=${size.replace(/(^|-)w\d+/, '$1w3840').replace(/(^|-)h\d+/, '$1h2160')}${rest}`
     : /(^|-)s\d+/.test(size) ? `=${size.replace(/(^|-)s\d+/, '$1s3840')}${rest}` : all);
 
-const toApp = (path, seq, body) => fetch(APP + path, { method: 'POST', headers: { 'X-Seq': String(seq) }, body });
+const toApp = (path, seq, body) => fetch(APP + path, { method: 'POST', headers: { 'X-Seq': String(seq), 'X-Version': api.runtime.getManifest().version }, body });
 
 async function get(src, tab) {
   if (inTab) return api.tabs.sendMessage(tab, { type: 'get', src });

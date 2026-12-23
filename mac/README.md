@@ -7,8 +7,8 @@ installed on the TV, and the stream never leaves your network.
 
 Needs macOS 14 or newer and no particular browser on the Mac.
 
-1. Download **WiFiScreenShare** from the latest "Build Mac app" run (Actions tab), unzip
-   and open it. macOS blocks it the first time because it is not signed with a paid Apple
+1. Download **WiFiScreenShare.zip** from the [latest release](https://github.com/dchenex/wifi-screen-share/releases/latest),
+   unzip it, move the app to Applications and open it. macOS blocks it the first time because it is not signed with a paid Apple
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
 2. Open the address it shows, code included, in the TV's web browser and press OK.
 3. To show photos, leave **Photos I open** on and click **Add the Chrome extension** once.
@@ -19,6 +19,21 @@ Needs macOS 14 or newer and no particular browser on the Mac.
 The extension works in Chrome and browsers built on it, such as Edge and Brave. It uses the
 Google sign-in you already have there and hands photos only to the app on this Mac, which
 keeps them in memory.
+
+## Update it
+
+Click **Check for updates** at the bottom of the window. The app downloads the newest build
+that passed its tests, replaces itself and opens again. It also looks once each time it
+opens. Because this repository is private, the first check asks for a GitHub key: the
+**Get a key** button opens the right page, and the key only needs to read this one
+repository. It is kept in a file on your Mac that only your account can read, and lasts a year.
+
+If the app says the add-on in Zen is out of date, click **Update it** next to that message.
+
+Every push to `main` that passes the Mac tests becomes a
+[release](https://github.com/dchenex/wifi-screen-share/releases). Raise
+`CFBundleShortVersionString` in `app/Info.plist` for a new version name, and `version` in both
+extension manifests when the extension changes. The build number counts up by itself.
 
 If macOS asks about screen recording or incoming connections, allow both.
 

@@ -8,7 +8,7 @@ final class PhotoLink: @unchecked Sendable {
     private static let caller = "chrome-extension://pleihpoamagchncdigngfdnaefdnbmml"
     private static let largest = 80_000_000
 
-    enum Message: Sendable { case photo(Data, step: Int), clear, beat }
+    enum Message: Sendable { case photo(Data, step: Int), clear, beat(version: String?, inChrome: Bool) }
 
     private let listener: NWListener, queue = DispatchQueue(label: "photo-link")
     private let handle: @Sendable (Message, Int) async -> String
@@ -60,7 +60,7 @@ final class PhotoLink: @unchecked Sendable {
         case "/photo?step=1", "/photo?step=2":
             return .message(.photo(data.subdata(in: end.upperBound..<end.upperBound + length), step: request[1].hasSuffix("1") ? 1 : 2), number)
         case "/clear": return .message(.clear, number)
-        case "/beat": return .message(.beat, number)
+        case "/beat": return .message(.beat(version: headers["x-version"], inChrome: headers["origin"] == caller), number)
         default: return .refuse
         }
     }
