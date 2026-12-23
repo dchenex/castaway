@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let page else { return }
         let browser = ["com.google.Chrome", "com.microsoft.edgemac"].lazy
             .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
-        if let browser { NSWorkspace.shared.open([page], withApplicationAt: browser, configuration: .init()) }
+        if let browser { NSWorkspace.shared.open([page], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration()) }
         else { NSWorkspace.shared.open(page) }
     }
 
