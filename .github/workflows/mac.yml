@@ -50,6 +50,7 @@ jobs:
           APP=$(ls -d /Applications/Zen*.app | head -1); defaults read "$APP/Contents/Info" CFBundleIdentifier
           node mac/app/Tests/follow.js "/tmp/try/Wi-Fi Screen Share.app/Contents/Resources/photos.xpi" 4821 "$APP/Contents/MacOS/zen"
       - name: Update an old copy from the newest release on GitHub
+        if: ${{ !cancelled() }}
         run: mac/app/Tests/update.sh
         env: { GH_TOKEN: '${{ github.token }}' }
   browser-version:

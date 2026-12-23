@@ -5,8 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 pkill -x WiFiScreenShare || true
 NEWEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || { echo "no release yet, nothing to update to"; exit 0; }
-NAME="Wi-Fi Screen Share.app"; RULE='identifier "com.example.wifiscreenshare"'
-KEY="$HOME/Library/Application Support/Wi-Fi Screen Share/github-key"
+NAME=$(cd build && ls -d *.app); RULE='identifier "com.example.wifiscreenshare"'
+KEY="$HOME/Library/Application Support/com.example.wifiscreenshare/github-key"
 DIR=$(mktemp -d); APP="$DIR/$NAME"
 trap 'pkill -x WiFiScreenShare; rm -rf "$DIR" "$KEY"' EXIT
 build() { defaults read "$APP/Contents/Info" CFBundleVersion; }
