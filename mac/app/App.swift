@@ -100,7 +100,7 @@ struct FollowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Use your Mac as normal. Only a photo you open in Google Photos goes to the TV.").fixedSize(horizontal: false, vertical: true)
+            Text("Use your Mac as normal. Only a photo or video you open in Google Photos goes to the TV.").fixedSize(horizontal: false, vertical: true)
             if photos.isLinked {
                 Label("Connected to Google Photos", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 switch photos.outdated {
@@ -115,7 +115,8 @@ struct FollowView: View {
                 }
                 ZStack {
                     Color.black
-                    if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
+                    if photos.isFilm { Label("Video playing on the TV", systemImage: "play.fill").font(.caption).foregroundStyle(.white) }
+                    else if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
                 }
                 .aspectRatio(16 / 9, contentMode: .fit).frame(width: 240).clipShape(RoundedRectangle(cornerRadius: 6))
             } else {

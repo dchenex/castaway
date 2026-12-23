@@ -8,7 +8,10 @@ final class PhotoLink: @unchecked Sendable {
     private static let caller = "chrome-extension://pleihpoamagchncdigngfdnaefdnbmml"
     private static let largest = 80_000_000
 
-    enum Message: Sendable { case photo(Data, step: Int), clear, beat(version: String?, inChrome: Bool) }
+    enum Message: Sendable { 
+        case photo(Data, step: Int), clear, beat(version: String?, inChrome: Bool)
+        case view(CGRect?), film(Film), filmEnd, want, bytes(Data, from: Int64)
+    }
 
     private let listener: NWListener, queue = DispatchQueue(label: "photo-link")
     private let handle: @Sendable (Message, Int) async -> String
@@ -56,9 +59,23 @@ final class PhotoLink: @unchecked Sendable {
               let length = Int(headers["content-length"] ?? "0"), (0...largest).contains(length),
               let number = Int(headers["x-seq"] ?? "") else { return .refuse }
         guard data.count - end.upperBound >= length else { return .more }
+        let body = data.subdata(in: end.upperBound..<end.upperBound + length)
         switch request[1] {
-        case "/photo?step=1", "/photo?step=2":
-            return .message(.photo(data.subdata(in: end.upperBound..<end.upperBound + length), step: request[1].hasSuffix("1") ? 1 : 2), number)
+        case "/photo?step=1": return .message(.photo(body, step: 1), number)
+        case "/photo?step=2": return .message(.photo(body, step: 2), number)
+        case "/photo?step=3": return .message(.photo(body, step: 3), number)
+        case "/view":
+            let part = String(decoding: body, as: UTF8.self).split(separator: ",").compactMap { Double($0) }
+            guard part.count == 4, part.allSatisfy({ (0...1).contains($0) }), part[2] > 0, part[3] > 0 else { return .message(.view(nil), number) }
+            return .message(.view(CGRect(x: part[0], y: part[1], width: part[2], height: part[3])), number)
+        case "/film":
+            guard let film = try? JSONDecoder().decode(Film.self, from: body), film.size > 0, film.time >= 0, film.rate > 0 else { return .refuse }
+            return .message(.film(film), number)
+        case "/film-end": return .message(.filmEnd, number)
+        case "/want": return .message(.want, number)
+        case let path where path.hasPrefix("/bytes?from="):
+            guard let from = Int64(path.dropFirst(12)) else { return .refuse }
+            return .message(.bytes(body, from: from), number)
         case "/clear": return .message(.clear, number)
         case "/beat": return .message(.beat(version: headers["x-version"], inChrome: headers["origin"] == caller), number)
         default: return .refuse

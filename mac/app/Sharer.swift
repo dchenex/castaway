@@ -46,8 +46,15 @@ final class Sharer: NSObject, ObservableObject {
         }
         UserDefaults.standard.removeObject(forKey: "googleClient") // left by version 0.6
         BrowserExtension.refresh()
-        photos.show = { [weak self] picture in
-            self?.feed?.video.capture(picture, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()))
+        photos.show = { [weak self] picture, orientation in
+            self?.feed?.video.capture(picture, orientation: orientation, time: CMClockGetTime(CMClockGetHostTimeClock()))
+        }
+        photos.prepare = { [weak self] film in self?.feed?.video.setQuality(film ? .smooth : .sharp) }
+        photos.hasTV = { [weak self] in (self?.feed?.server.viewerCount ?? 0) > 0 }
+        if let feed {
+            photos.sound = { [video = feed.video, server = feed.server] samples, rate, time in
+                if server.viewerCount > 0, let time = video.streamTime(time) { server.sendAudio(samples, rate: rate, time: time) }
+            }
         }
         let picker = SCContentSharingPicker.shared
         var options = SCContentSharingPickerConfiguration()
@@ -171,12 +178,13 @@ final class Sharer: NSObject, ObservableObject {
         if let problem = problem ?? photos.problem { text = problem }
         else if isFollowing {
             text = tvs == 0 ? "Waiting for a TV to open the address…"
+                : photos.isFilm ? "Playing this video on \(tvs) TV\(tvs == 1 ? "" : "s")."
                 : photos.photo != nil ? "Showing this photo on \(tvs) TV\(tvs == 1 ? "" : "s")." : "Your TV is black until you open a photo in Google Photos."
         }
         else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
         else { text = tvs == 0 ? "Not sharing." : "Your TV is connected. Choose what to show." }
         if text != status { status = text }
-        keepAwake(isSharing || photos.photo != nil)
+        keepAwake(isSharing || photos.photo != nil || photos.isFilm)
     }
 }
 

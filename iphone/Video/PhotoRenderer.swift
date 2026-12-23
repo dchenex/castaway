@@ -22,6 +22,25 @@ enum PhotoRenderer {
         return copy(photo, Int((Double(photo.width) * scale).rounded()), Int((Double(photo.height) * scale).rounded()))
     }
 
+    /// Every pixel of the photo, for zooming in, unless it is enormous.
+    static func loadWhole(_ source: CGImageSource) -> Picture? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 10_000]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).flatMap { copy($0, $0.width, $0.height) }
+    }
+
+    /// Where to draw a photo so that `part` of it, in shares from its top left, fills as much of the TV as it can.
+    static func place(_ w: Double, _ h: Double, part: CGRect?) -> CGRect {
+        let W = Double(width), H = Double(height), fit = min(W / w, H / h)
+        let part = part ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let scale = max(fit, min(W / (part.width * w), H / (part.height * h)))
+        func start(_ size: Double, _ middle: Double, _ room: Double) -> Double {
+            size <= room ? (room - size) / 2 : min(0, max(room - size, room / 2 - middle * size)) // no black edge next to a photo that reaches further
+        }
+        let dw = (w * scale).rounded(), dh = (h * scale).rounded()
+        return CGRect(x: start(dw, part.midX, W).rounded(), y: start(dh, part.midY, H).rounded(), width: dw, height: dh)
+    }
+
     private static func copy(_ image: CGImage, _ w: Int, _ h: Int) -> Picture? {
         guard let canvas = CGContext(data: nil, width: max(1, w), height: max(1, h), bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: layout) else { return nil }
         canvas.interpolationQuality = .high
@@ -29,8 +48,8 @@ enum PhotoRenderer {
         return canvas.makeImage().map(Picture.init)
     }
 
-    /// The picture for the TV: the photo on black, or only black.
-    static func compose(_ photo: Picture?) -> Frame? {
+    /// The picture for the TV: the photo, or the part zoomed in on, on black. Without a photo, only black.
+    static func compose(_ photo: Picture?, part: CGRect? = nil, quickly: Bool = false) -> Frame? {
         var made: CVPixelBuffer?
         CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
                             [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &made)
@@ -46,11 +65,10 @@ enum PhotoRenderer {
                                      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: sRGB, bitmapInfo: layout) else { return nil }
         canvas.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         canvas.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        canvas.interpolationQuality = .high
+        canvas.interpolationQuality = quickly ? .low : .high
         if let image = photo?.image {
-            let scale = min(Double(width) / Double(image.width), Double(height) / Double(image.height))
-            let w = (Double(image.width) * scale).rounded(), h = (Double(image.height) * scale).rounded()
-            canvas.draw(image, in: CGRect(x: ((Double(width) - w) / 2).rounded(), y: ((Double(height) - h) / 2).rounded(), width: w, height: h))
+            let at = place(Double(image.width), Double(image.height), part: part)
+            canvas.draw(image, in: CGRect(x: at.minX, y: Double(height) - at.maxY, width: at.width, height: at.height)) // counted from the bottom
         }
         canvas.flush()
         return Frame(buffer: buffer)

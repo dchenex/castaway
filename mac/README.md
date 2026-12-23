@@ -16,7 +16,8 @@ Needs macOS 14 or newer and no particular browser on the Mac.
    The page starts by itself, and waits when the app is closed. Press OK for full screen and sound.
 3. To show photos, leave **Photos I open** on and follow the steps there once to add the extension.
    Then use your Mac as normal: when you open a photo in Google Photos, the TV shows it at
-   up to 4K. When you leave the photo, the TV goes black. Nothing else is sent.
+   up to 4K, and zooms in when you do. Videos play there too, at up to 1080p, and the browser tab
+   is muted meanwhile so that you hear only the TV. When you leave the photo, the TV goes black. Nothing else is sent.
 4. To show everything instead, click **Screen or window**. Sound is included.
 
 The extension works in Zen, and in Chrome and browsers built on it, such as Edge and Brave. Zen

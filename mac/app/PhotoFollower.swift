@@ -12,27 +12,40 @@ final class PhotoFollower: ObservableObject {
     enum Outdated { case chrome, zen }
     @Published private(set) var outdated: Outdated?
 
-    var show: (CVPixelBuffer) -> Void = { _ in }
+    /// Whether a video is open instead of a photo.
+    @Published private(set) var isFilm = false
+
+    var show: (CVPixelBuffer, CGImagePropertyOrientation) -> Void = { _, _ in }
+    /// Called before the first picture of a video, and again when photos are back.
+    var prepare: (_ film: Bool) -> Void = { _ in }
+    var sound: FilmPlayer.Sound = { _, _, _ in }
+    var hasTV: () -> Bool = { false }
+
     private(set) var isOn = false
     private var link: PhotoLink?
-    private var number = 0, step = 0, drawing = 0
-    private var lastHeard = Date.distantPast
+    private var number = 0, step = 0, decoding = 0
+    private var lastHeard = Date.distantPast, lastFilm = Date.distantPast
+    private var original: Picture?, view: CGRect? // the part that is zoomed in on
+    private var film: FilmPlayer?
 
     init() {
         do {
-            link = try PhotoLink(handle: { [weak self] message, number in await self?.receive(message, number) ?? "" },
-                                 failed: { [weak self] text in Task { @MainActor in self?.problem = "Could not listen for the browser extension (\(text)). Is the app open twice?" } })
+            link = try PhotoLink(handle: { [weak self] message, number in
+                if case .want = message { return await self?.film?.bytes.want() ?? "" } // may take a few seconds
+                return await self?.receive(message, number) ?? ""
+            }, failed: { [weak self] text in Task { @MainActor in self?.problem = "Could not listen for the browser extension (\(text)). Is the app open twice?" } })
         } catch { problem = "Could not listen for the browser extension: \(error.localizedDescription)" }
     }
 
     func start() { isOn = true; clear() }
-    func stop() { isOn = false; number = 0; step = 0; drawing += 1; photo = nil }
+    func stop() { isOn = false; forget() }
 
     /// Called every second. Goes black if the browser went away without saying so.
     func check() {
         let heard = Date().timeIntervalSince(lastHeard) < 8
         if heard != isLinked { isLinked = heard }
         if !heard, number != 0, isOn { clear() }
+        if film != nil, Date().timeIntervalSince(lastFilm) > 5 { endFilm(); draw() }
     }
 
     private func receive(_ message: PhotoLink.Message, _ new: Int) -> String {
@@ -51,27 +64,83 @@ final class PhotoFollower: ObservableObject {
         case .photo(let data, let newStep):
             // Never let an older photo, or a rougher copy of this one, replace what is showing.
             guard new > number || (new == number && newStep > step) else { return "old" }
+            if new > number { endFilm(); original = nil; view = nil }
             number = new; step = newStep
-            draw(data)
+            decode(data, whole: newStep == 3)
+        case .view(let part):
+            guard new == number else { return "old" }
+            view = part
+            draw()
+        case .film(let now):
+            guard new >= number else { return "old" }
+            if new > number { number = new; step = 0; original = nil; view = nil }
+            lastFilm = Date()
+            if film?.isSame(now) != true {
+                film?.stop()
+                var isFirst = true
+                film = FilmPlayer(now, show: { [weak self] picture, orientation in
+                    guard let self, self.isOn else { return }
+                    if isFirst { isFirst = false; self.isFilm = true; self.prepare(true) }
+                    self.show(picture, orientation)
+                }, sound: sound)
+            }
+            film?.follow(now)
+            return hasTV() ? "sound" : "quiet"
+        case .filmEnd:
+            if new == number { endFilm(); draw() }
+        case .bytes(let data, let from): film?.bytes.deliver(data, from: from)
+        case .want: break
         }
         return "ok"
     }
 
-    private func clear() { number = 0; step = 0; draw(nil) }
+    private func endFilm() {
+        guard film != nil else { return }
+        film?.stop(); film = nil
+        if isFilm { isFilm = false; prepare(false) }
+    }
 
-    private func draw(_ data: Data?) {
-        drawing += 1
-        let id = drawing
+    private func forget() { number = 0; step = 0; decoding += 1; photo = nil; original = nil; view = nil; endFilm() }
+    private func clear() { forget(); draw() }
+
+    private func decode(_ data: Data, whole: Bool) {
+        decoding += 1
+        let id = decoding
         Task {
-            let (photo, frame) = await Task.detached(priority: .userInitiated) { () -> (Picture?, Frame?) in
-                let photo = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap(PhotoRenderer.load)
-                if data != nil && photo == nil { return (nil, nil) } // unreadable: keep what is showing
-                return (photo, PhotoRenderer.compose(photo))
+            let photo = await Task.detached(priority: .userInitiated) {
+                CGImageSourceCreateWithData(data as CFData, nil).flatMap { whole ? PhotoRenderer.loadWhole($0) : PhotoRenderer.load($0) }
             }.value
-            guard id == drawing, let frame else { return }
-            self.photo = photo
-            show(frame.buffer)
+            guard id == decoding, let photo else { return } // unreadable: keep what is showing
+            if whole { original = photo } else { self.photo = photo }
+            draw()
         }
+    }
+
+    private var isDrawing = false, isStale = false
+
+    /// Draws the latest state. While zooming, changes that arrive during a drawing are drawn together after it.
+    private func draw() {
+        isStale = true
+        guard !isDrawing else { return }
+        isDrawing = true
+        Task {
+            while isStale {
+                isStale = false
+                await drawOnce(quickly: view != nil)
+                if view != nil, !isStale { // once it rests, draw it properly
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    if !isStale { await drawOnce(quickly: false) }
+                }
+            }
+            isDrawing = false
+        }
+    }
+
+    private func drawOnce(quickly: Bool) async {
+        guard isOn, !isFilm else { return }
+        let picture = view == nil ? photo : original ?? photo, part = view
+        let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(picture, part: part, quickly: quickly) }.value
+        if let frame, isOn, !isFilm { show(frame.buffer, .up) }
     }
 }
 
@@ -95,9 +164,10 @@ enum BrowserExtension {
     /// Chrome loads its extension from a folder.
     static func saveForChrome() throws {
         guard let inside = Bundle.main.url(forResource: "extension", withExtension: nil) else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for name in ["manifest.json", "background.js", "watch.js"] {
-            try Data(contentsOf: inside.appendingPathComponent(name)).write(to: folder.appendingPathComponent(name))
+        for name in try FileManager.default.subpathsOfDirectory(atPath: inside.path) where !(name as NSString).pathExtension.isEmpty {
+            let copy = folder.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(contentsOf: inside.appendingPathComponent(name)).write(to: copy)
         }
     }
 

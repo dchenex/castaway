@@ -8,7 +8,15 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'follow-'));
 execSync(`openssl req -x509 -newkey rsa:2048 -nodes -keyout ${dir}/k -out ${dir}/c -days 2 -subj /CN=photos.google.com`, { stdio: 'ignore' });
 
 const site = `<!doctype html><style>body{margin:0;overflow:hidden}img{position:absolute;top:0;height:100vh;width:100vw;object-fit:contain}</style><div id=v></div><script>
-const all = ['A', 'B', 'C'], url = (n) => 'https://photos.fife.usercontent.google.com/pw/' + n + '=w1200-h675-s-no-gm?authuser=0';
+const all = ['A', 'B', 'C'], url = (n, size = 'w1200-h675-s-no-gm') => 'https://photos.fife.usercontent.google.com/pw/' + n + '=' + size + '?authuser=0';
+document.write('<div style="position:absolute;top:120vh">' + all.map((n) => '<a href="./photo/' + n + '"><div style="background-image:url(&quot;' + url(n, 'w256-h144-no') + '&quot;)"></div></a>').join('') + '</div>');
+window.goSlowly = (n) => { history.pushState(0, '', '/photo/' + n); setTimeout(() => draw(n), 2500); }; // the address first, the picture later
+window.zoom = (left, top) => { // twice as large, drawn as tiles over the photo
+  document.querySelector('#zoom')?.remove();
+  if (left === undefined) return;
+  v.insertAdjacentHTML('beforeend', '<div id=zoom style="position:absolute;inset:0;overflow:hidden"><div class="XkWAb-GfpNfc" style="position:absolute;width:200vw;height:200vh;left:' + left + 'vw;top:' + top + 'vh"><img class="XkWAb-Iak2Lc" style="width:100%;height:100%" src="' + url('A', 'x0-y0-z0-no') + '"></div></div>');
+};
+window.film = () => { history.pushState(0, '', '/photo/V'); v.innerHTML = '<video style="width:100vw;height:100vh" src="' + url('V', 'm22') + '"></video>'; document.querySelector('video').play(); };
 window.go = (n) => { history.pushState(0, '', n ? '/album/x/photo/' + n : '/'); draw(n); };
 function draw(n) { // neighbours are loaded too: one off to the side, one see-through on top
   v.innerHTML = !n ? '<img style="width:200px;height:120px" src="' + url('B') + '">' : all.map((m, i) => '<img src="' + url(m) + '" style="' + (m === n ? '' : i % 2 ? 'left:100vw' : 'opacity:0') + '">').join('');
@@ -18,10 +26,17 @@ const asked = [];
 let pictures = {};
 const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.readFileSync(`${dir}/c`) }, (q, r) => {
   if (q.headers.host.startsWith('photos.google.com')) return r.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'SID=me; Domain=.google.com; Path=/; Secure; HttpOnly; SameSite=Lax' }).end(site);
-  const m = q.url.match(/^\/pw\/([ABC])=w(\d+)-h(\d+)-s-no-gm\?authuser=0$/);
+  if (/SID=me/.test(q.headers.cookie || '') && q.url.startsWith('/pw/V=')) {
+    const film = fs.readFileSync(path.join(__dirname, 'film.mp4')), part = (q.headers.range || '').match(/bytes=(\d+)-(\d*)/);
+    if (!q.url.startsWith('/pw/V=m22?')) return r.writeHead(404).end();
+    const first = part ? +part[1] : 0, last = Math.min(part?.[2] ? +part[2] : film.length - 1, film.length - 1);
+    return r.writeHead(part ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': last - first + 1, ...(part && { 'Content-Range': `bytes ${first}-${last}/${film.length}` }) }).end(film.subarray(first, last + 1));
+  }
+  const m = q.url.match(/^\/pw\/([ABC])=(?:w(\d+)-h\d+(?:-s)?|s(0)|x0-y0-z(0))-no(?:-gm)?\?authuser=0$/);
   if (!m || !/SID=me/.test(q.headers.cookie || '')) { asked.push('REFUSED ' + q.url + ' ' + q.headers.cookie); return r.writeHead(403).end(); }
-  asked.push(m[1] + m[2]);
-  r.writeHead(200, { 'Content-Type': 'image/png' }).end(pictures[m[1] + (m[2] === '3840' ? '' : 'small')]);
+  const size = m[2] || (m[3] ? 'whole' : 'tile'); asked.push(m[1] + size);
+  const send = () => r.writeHead(200, { 'Content-Type': 'image/png' }).end(pictures[m[1] + (size === '3840' ? '' : size === 'whole' ? 'whole' : 'small')]);
+  setTimeout(send, size === '3840' ? 800 : 0); // Google takes a moment to make the large copy
 });
 const post = (headers) => new Promise((ok, no) => http.request({ host: '127.0.0.1', port: 47811, path: '/clear', method: 'POST', headers: { 'X-Seq': '9999999999999', ...headers } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no).end());
 
@@ -34,6 +49,7 @@ async function startChrome(at) {
   let page;
   return {
     open: async (url) => { page = await chrome.newPage(); await page.goto(url); },
+    muted: () => chrome.serviceWorkers()[0].evaluate(async () => (await chrome.tabs.query({ url: 'https://photos.google.com/*' }))[0].mutedInfo.muted),
     run: (js) => page.evaluate(js), closeTab: () => page.close(), quit: () => chrome.close(),
   };
 }
@@ -51,7 +67,7 @@ async function startZen(at) {
   const start = () => {
     const o = new firefox.Options().setBinary(zen).addArguments('-headless', '-profile', profile);
     o.setAcceptInsecureCerts(true);
-    for (const [k, v] of Object.entries({ 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
+    for (const [k, v] of Object.entries({ 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0, 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
       'network.stricttransportsecurity.preloadlist': false, 'security.cert_pinning.enforcement_level': 0 })) o.setPreference(k, v);
     return new Builder().forBrowser('firefox').setFirefoxOptions(o).setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access')).build();
   };
@@ -87,10 +103,11 @@ async function startZen(at) {
   await new Promise((r) => google.listen(0, '127.0.0.1', r));
   const plain = await chromium.launch(), tv = await plain.newPage();
   const colours = { A: '#c00000', B: '#00a000', C: '#0000c0' };
-  for (const [n, colour] of Object.entries(colours)) for (const [w, h, tag] of [[3840, 2160, ''], [1200, 675, 'small']]) {
+  for (const [n, colour] of Object.entries(colours)) for (const [w, h, tag] of [[3840, 2160, ''], [1200, 675, 'small'], ...(n === 'C' ? [[7680, 4320, 'whole']] : [])]) {
     pictures[n + tag] = Buffer.from(await tv.evaluate(([w, h, colour]) => { // one-pixel lines in the middle show which copy arrived
       const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, w, h);
-      if (w === 3840) for (let x = 1800; x < 2000; x++) { g.fillStyle = x % 2 ? '#fff' : '#000'; g.fillRect(x, 1000, 1, 200); }
+      if (w >= 3840) for (let x = w / 2 - 100; x < w / 2 + 100; x++) { g.fillStyle = x % 2 ? '#fff' : '#000'; g.fillRect(x, h / 2 - 100, 1, 200); }
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w / 20, h / 20); // gone from the TV when zoomed in on the middle
       return c.toDataURL('image/png').split(',')[1];
     }, [w, h, colour]), 'base64');
   }
@@ -102,22 +119,38 @@ async function startZen(at) {
     const seen = () => tv.evaluate(() => {
       const v = document.getElementById('video'), c = document.createElement('canvas'); c.width = 40; c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
       g.drawImage(v, 400, 400, 1, 1, 0, 0, 1, 1); const p = [...g.getImageData(0, 0, 1, 1).data];
-      g.drawImage(v, 1880, 1100, 40, 1, 0, 0, 40, 1); const d = g.getImageData(0, 0, 40, 1).data; let lines = 0;
+      g.drawImage(v, 30, 30, 1, 1, 0, 0, 1, 1); const corner = g.getImageData(0, 0, 1, 1).data[1] > 200;
+      g.drawImage(v, 1900, 1080, 40, 1, 0, 0, 40, 1); const d = g.getImageData(0, 0, 40, 1).data; let lines = 0;
       for (let i = 0; i < 39; i++) lines += Math.abs(d[i * 4] - d[i * 4 + 4]) / 39;
       const colour = Math.max(p[0], p[1], p[2]) < 25 ? 'black' : 'ABC'[p.indexOf(Math.max(p[0], p[1], p[2]))];
-      return colour + (lines > 150 ? ' sharp' : '');
+      return colour + (lines > 150 ? ' sharp' : '') + (colour === 'black' || corner ? '' : ' zoomed');
     });
     const expect = async (want, what) => {
       const from = Date.now(); let now;
       while ((now = await seen()) !== want) { if (Date.now() - from > 12000) assert.fail(`${what}: wanted ${want}, TV shows ${now}. Asked: ${asked}`); await tv.waitForTimeout(50); }
-      console.log(`${what}: ${want}, ${Date.now() - from} ms`);
+      console.log(`${what}: ${want}, ${Date.now() - from} ms`); return Date.now() - from;
     };
     await expect('black', 'before anything is open');
     await session.open('https://photos.google.com/');
     const page = { evaluate: session.run, waitForTimeout: (ms) => tv.waitForTimeout(ms), close: session.closeTab };
     await page.waitForTimeout(2500); assert.equal(await seen(), 'black', 'the photo grid must not be sent');
     await page.evaluate(() => go('A')); await expect('A sharp', 'open a photo');
-    await page.evaluate(() => go('B')); await expect('B sharp', 'next photo');
+    for (let i = 0; !asked.includes('B3840'); i++) { assert(i < 50, 'the next photo must be loaded ahead'); await page.waitForTimeout(100); }
+    await page.waitForTimeout(500);
+    await page.evaluate(() => go('B')); await expect('B sharp', 'next photo, loaded ahead');
+    await page.waitForTimeout(1500); assert.equal(asked.filter((a) => a === 'B3840').length, 1, 'loaded once');
+    await page.evaluate(() => goSlowly('C')); assert(await expect('C sharp', 'next photo, before the page draws it') < 2400); await page.waitForTimeout(2500);
+    await page.evaluate(() => zoom(-50, -50)); await expect('C sharp zoomed', 'zoom in on the middle, from the original');
+    await page.evaluate(() => zoom(0, 0)); await expect('C', 'move to the corner');
+    await page.evaluate(() => zoom()); await expect('C sharp', 'zoom out');
+    await tv.evaluate(() => { const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (t) { for (const x of this.buffer.getChannelData(0)) window.loudest = Math.max(window.loudest || 0, Math.abs(x)); return start.call(this, t); }; });
+    await page.evaluate(() => film()); await expect('A', 'open a video');
+    await page.evaluate(() => { document.querySelector('video').currentTime = 5; }); await expect('B', 'skip ahead in it');
+    await page.waitForTimeout(1000); const loud = await tv.evaluate(() => window.loudest); console.log('sound, loudest', loud); assert(loud > 0.2, 'the video must be heard');
+    if (session.muted) assert.equal(await session.muted(), true, 'no echo from the Mac');
+    await expect('C', 'it plays on'); await page.evaluate(() => { const f = document.querySelector('video'); f.pause(); f.currentTime = 1; }); await expect('A', 'paused, and moved back');
+    await page.evaluate(() => go('B')); await expect('B sharp', 'a photo after the video');
+    if (session.muted) assert.equal(await session.muted(), false, 'the Mac has its sound back');
     await page.evaluate(() => { go('C'); setTimeout(() => go('A'), 350); setTimeout(() => go('B'), 700); }); await page.waitForTimeout(1500); await expect('B sharp', 'flip quickly, end on B');
     await page.waitForTimeout(9000); assert.equal(await seen(), 'B sharp', 'a photo must stay while it is open');
     assert.equal(await post({}), 403); assert.equal(await post({ Origin: 'https://evil.example' }), 403); assert.equal(await seen(), 'B sharp', 'websites cannot control the TV');
