@@ -141,7 +141,7 @@ final class Feed: NSObject, SCStreamOutput {
 
     init(server: StreamServer) {
         self.server = server
-        video = VideoPipeline(server: server)
+        video = VideoPipeline(server: server, bitrate: 16_000_000) // sharp text needs more than a phone does
         super.init()
         server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
     }

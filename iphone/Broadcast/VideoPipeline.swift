@@ -7,10 +7,10 @@ import VideoToolbox
 /// Scales and turns each screen picture for the TV, then compresses it with the phone's video chip.
 /// iOS stops a broadcast that uses more than about 50 MB, so at most one captured picture is kept.
 final class VideoPipeline {
-    private static let maxWidth = 1920, maxHeight = 1080, bitrate = 8_000_000
+    private static let maxWidth = 1920, maxHeight = 1080
     private static let minFrameGap = 0.030 // about 30 pictures a second
 
-    private let server: StreamServer
+    private let server: StreamServer, bitrate: Int
     private let queue = DispatchQueue(label: "video")
     private let muxLock = NSLock()
     private let muxer = FMP4Writer()
@@ -27,8 +27,9 @@ final class VideoPipeline {
     private var rotator: VTPixelRotationSession?
     private var scaledPool: Pool?, rotatedPool: Pool?
 
-    init(server: StreamServer) {
+    init(server: StreamServer, bitrate: Int = 8_000_000) {
         self.server = server
+        self.bitrate = bitrate
         VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &scaler)
         VTPixelRotationSessionCreate(kCFAllocatorDefault, &rotator)
         // iOS sends nothing while the screen is still. Repeat the last picture so the TV
@@ -135,7 +136,7 @@ final class VideoPipeline {
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
         set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_4_0)
         set(kVTCompressionPropertyKey_ExpectedFrameRate, 30 as CFNumber)
-        set(kVTCompressionPropertyKey_AverageBitRate, Self.bitrate as CFNumber)
+        set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
         set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 4 as CFNumber)
         VTCompressionSessionPrepareToEncodeFrames(session)
         encoder = session

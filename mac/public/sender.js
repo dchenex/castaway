@@ -90,7 +90,7 @@ async function start(code) {
     const p = tx.sender.getParameters();
     if (p.encodings && p.encodings.length) {
       p.encodings[0].maxBitrate = 12e6;
-      p.degradationPreference = mode === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
+      p.degradationPreference = 'maintain-resolution';
       await tx.sender.setParameters(p).catch(() => {});
     }
     if (me !== pc) return;
