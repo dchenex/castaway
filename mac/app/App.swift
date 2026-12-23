@@ -5,10 +5,14 @@ struct WiFiScreenShareApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     var body: some Scene {
         Window("Wi-Fi Screen Share", id: "main") { ContentView() }.windowResizability(.contentSize)
+            .commands { CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } } }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ note: Notification) {
+        Task { CommandLine.arguments.contains("--update") ? await Updater.shared.updateWithoutAsking() : await Updater.shared.check(quietly: true) }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 }
 
@@ -50,6 +54,8 @@ struct ContentView: View {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
                 }
             }
+            Divider()
+            UpdateView()
         }
         .padding(24).frame(width: 460, alignment: .leading)
     }

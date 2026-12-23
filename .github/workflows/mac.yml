@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: mac/app/build.sh
+        env: { BUILD: '${{ github.run_number }}' }
       - uses: actions/upload-artifact@v4
         with:
           name: WiFiScreenShare
@@ -45,9 +46,28 @@ jobs:
           npm i --no-save selenium-webdriver playwright >/dev/null
           APP=$(ls -d /Applications/Zen*.app | head -1); defaults read "$APP/Contents/Info" CFBundleIdentifier
           node mac/app/Tests/follow.js "/tmp/try/Wi-Fi Screen Share.app/Contents/Resources/photos.xpi" 4821 "$APP/Contents/MacOS/zen"
+      - name: Update an old copy from the newest release on GitHub
+        run: mac/app/Tests/update.sh
+        env: { GH_TOKEN: '${{ github.token }}' }
   browser-version:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium && node mac/test/e2e.js
+  release: # what "Check for updates" in the app finds
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: WiFiScreenShare }
+      - name: Publish this build
+        env: { GH_TOKEN: '${{ github.token }}', BUILD: '${{ github.run_number }}' }
+        run: |
+          VERSION=$(sed -n 's/.*CFBundleShortVersionString<.key><string>\([^<]*\).*/\1/p' mac/app/Info.plist)
+          gh release create "mac-$VERSION-$BUILD" WiFiScreenShare.zip --target "$GITHUB_SHA" --title "$VERSION ($BUILD)" --notes "$(git log -1 --format=%B | grep -vE '^(Co-Authored-By|Claude-Session):')"
