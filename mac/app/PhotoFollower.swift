@@ -77,7 +77,7 @@ final class PhotoFollower: ObservableObject {
 
 /// The browsers that can run the extension, and how it gets into them.
 enum BrowserExtension {
-    static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Wi-Fi Screen Share Extension", isDirectory: true)
+    static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Castaway Extension", isDirectory: true)
     static var zen: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.zen-browser.zen") }
 
     static let version = Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: "extension")

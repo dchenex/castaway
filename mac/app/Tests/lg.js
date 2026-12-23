@@ -1,3 +1,4 @@
+// Run as root: macOS asks everyone else for permission to use the local network, and on a build machine nobody answers.
 // A stand-in LG TV: answers the search, asks once, and opens the page it is sent. The app must be running.
 const dgram = require('dgram'), https = require('https'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawn } = require('child_process'), { WebSocketServer } = require('ws'), { chromium } = require('playwright');

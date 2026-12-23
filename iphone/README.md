@@ -1,4 +1,4 @@
-# Screen to TV (iPhone and iPad)
+# Castaway (iPhone and iPad)
 
 Streams your iPhone's screen and app sound to a TV's web browser over Wi-Fi.
 No AirPlay, no computer while streaming, and nothing to install on the TV.

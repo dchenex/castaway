@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-	<key>CFBundleDisplayName</key><string>Wi-Fi Screen Share</string>
+	<key>CFBundleDisplayName</key><string>Castaway</string>
 	<key>CFBundleExecutable</key><string>WiFiScreenShare</string>
 	<key>CFBundleIconFile</key><string>icon</string>
 	<key>CFBundleIdentifier</key><string>com.example.wifiscreenshare</string>
-	<key>CFBundleName</key><string>Wi-Fi Screen Share</string>
+	<key>CFBundleName</key><string>Castaway</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.10</string>
+	<key>CFBundleShortVersionString</key><string>0.11</string>
 	<key>CFBundleVersion</key><string>0</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>

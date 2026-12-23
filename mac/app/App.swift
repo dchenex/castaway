@@ -4,7 +4,7 @@ import SwiftUI
 struct WiFiScreenShareApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     var body: some Scene {
-        Window("Wi-Fi Screen Share", id: "main") { ContentView() }.windowResizability(.contentSize)
+        Window("Castaway", id: "main") { ContentView() }.windowResizability(.contentSize)
             .commands { CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } } }
     }
 }
@@ -69,7 +69,12 @@ struct TVList: View {
     let send: (TVs.TV) -> Void
 
     var body: some View {
-        if tvs.list.isEmpty { Text("Looking for LG TVs on your network…").foregroundStyle(.secondary) }
+        if tvs.isBlocked {
+            Text("macOS is keeping this app from finding TVs. Turn on Castaway under Local Network.").fixedSize(horizontal: false, vertical: true)
+            Button("Open Local Network settings") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
+            }
+        } else if tvs.list.isEmpty { Text("Looking for LG TVs on your network…").foregroundStyle(.secondary) }
         ForEach(tvs.list) { tv in
             HStack {
                 Image(systemName: "tv")

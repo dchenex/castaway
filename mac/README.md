@@ -1,4 +1,4 @@
-# Wi-Fi Screen Share
+# Castaway
 
 Shows your computer's screen, with sound, on a TV on the same Wi-Fi. Nothing is
 installed on the TV, and the stream never leaves your network.
@@ -41,7 +41,7 @@ Every push to `main` that passes the Mac tests becomes a
 `CFBundleShortVersionString` in `app/Info.plist` for a new version name, and `version` in both
 extension manifests when the extension changes. The build number counts up by itself.
 
-If macOS asks about screen recording or incoming connections, allow both.
+If macOS asks about the local network, screen recording or incoming connections, allow them.
 
 ## Without the app (Windows or older Macs)
 
