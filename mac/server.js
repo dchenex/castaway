@@ -1,5 +1,5 @@
 'use strict';
-// Wi-Fi Screen Share: serves the two pages and introduces the computer to the TV.
+// Castaway: serves the two pages and introduces the computer to the TV.
 // The picture and sound go straight from browser to browser (WebRTC), not through here.
 const http = require('http');
 const fs = require('fs');
@@ -165,7 +165,7 @@ server.on('error', (e) => {
 server.on('listening', () => {
   const here = `http://localhost:${port}`;
   const lan = lanAddresses();
-  console.log(`\nWi-Fi Screen Share is running.\n\n  On this computer:  ${here}`);
+  console.log(`\nCastaway is running.\n\n  On this computer:  ${here}`);
   console.log(lan.length ? `  On your TV:        ${lan.map((a) => `http://${a}:${port}`).join('  or  ')}` : '  No Wi-Fi or network connection found.');
   console.log('\nKeep this window open while sharing. Press Ctrl+C to stop.\n');
   if (!process.env.NO_OPEN) openBrowser(here);

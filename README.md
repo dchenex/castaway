@@ -1,4 +1,4 @@
-# Wi-Fi Screen Share
+# Castaway
 
 Streams your screen to a TV's web browser over local Wi-Fi. No AirPlay, and nothing to
 install on the TV.

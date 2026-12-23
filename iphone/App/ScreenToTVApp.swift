@@ -20,7 +20,7 @@ struct ContentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                Text("Screen to TV").font(.largeTitle.bold())
+                Text("Castaway").font(.largeTitle.bold())
                 step(1, "Choose what to show") {
                     photoButton
                     ZStack {
@@ -72,7 +72,7 @@ struct ContentView: View {
                 Text("Show photos from this device").font(.headline).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 54).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
             }
-            Text("For Google Photos: select photos there, tap Share, and pick Screen to TV.")
+            Text("For Google Photos: select photos there, tap Share, and pick Castaway.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

@@ -141,7 +141,7 @@ final class Sharer: NSObject, ObservableObject {
         let error = error as NSError
         if error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userDeclined.rawValue {
             needsPermission = true
-            problem = "macOS blocked screen recording. Turn on Wi-Fi Screen Share in the settings below, then quit and reopen this app."
+            problem = "macOS blocked screen recording. Turn on Castaway in the settings below, then quit and reopen this app."
         } else if error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userStopped.rawValue {
             problem = nil
         } else {

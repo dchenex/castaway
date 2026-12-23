@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Wi-Fi Screen Share.app" for Apple and Intel Macs. Run on a Mac with Xcode's tools.
+# Builds "Castaway.app" for Apple and Intel Macs. Run on a Mac with Xcode's tools.
 # BUILD is the number the app compares when it looks for updates; GitHub counts it up.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -7,7 +7,7 @@ CORE="../../iphone"; SHARED=("$CORE"/StreamCore/*.swift "$CORE"/Video/VideoPipel
 rm -rf build; mkdir build
 version() { plutil -extract version raw "../extension/$1.json"; }
 [ "$(version manifest)" = "$(version manifest-firefox)" ] || { echo "The two extension manifests need the same version."; exit 1; }
-APP="build/Wi-Fi Screen Share.app"
+APP="build/Castaway.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 for arch in arm64 x86_64; do
   swiftc -O -swift-version 5 -parse-as-library -target "$arch-apple-macos14.0" App.swift Sharer.swift PhotoFollower.swift PhotoLink.swift TVs.swift Updater.swift "$CORE"/Video/PhotoRenderer.swift "${SHARED[@]}" -o "build/app-$arch" &
