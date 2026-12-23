@@ -3,8 +3,8 @@ const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const assert = require('assert');
 (async () => {
-  const [bin, page] = process.argv.slice(2);
-  const feed = spawn(bin, [page, 'sharp'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const [bin, page, mode = 'sharp'] = process.argv.slice(2);
+  const feed = spawn(bin, [page, mode], { stdio: ['ignore', 'pipe', 'inherit'] });
   const port = String(await new Promise((r) => feed.stdout.once('data', r))).trim().split(' ')[1];
   const browser = await chromium.launch();
   const watch = async (setup) => {
@@ -12,17 +12,24 @@ const assert = require('assert');
     await tv.goto(`http://127.0.0.1:${port}/4821`); await tv.click('#begin');
     await tv.waitForFunction(() => document.getElementById('panel').className === 'off', null, { timeout: 25000 });
     await tv.waitForTimeout(6000);
-    const seen = await tv.evaluate(() => {
+    const seen = await tv.evaluate((at) => {
       const v = document.getElementById('video'), c = document.createElement('canvas'); c.width = 100; c.height = 1;
-      const g = c.getContext('2d'); g.drawImage(v, 1700, 1300, 100, 1, 0, 0, 100, 1);
+      const g = c.getContext('2d'); g.drawImage(v, ...at, 100, 1, 0, 0, 100, 1);
       const d = g.getImageData(0, 0, 100, 1).data; let sum = 0;
       for (let i = 0; i < 99; i++) sum += Math.abs(d[i * 4] - d[i * 4 + 4]);
+      c.width = 40; c.height = 40; g.drawImage(v, 0, 0, 40, 40);
+      const red = [['top-left', 3, 3], ['top-right', 36, 3], ['bottom-left', 3, 36], ['bottom-right', 36, 36]].filter((k) => { const p = g.getImageData(k[1], k[2], 1, 1).data; return p[0] > 180 && p[2] < 80; }).map((k) => k[0]).join();
       const q = v.getVideoPlaybackQuality();
-      return { size: `${v.videoWidth}x${v.videoHeight}`, contrast: Math.round(sum / 99), frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, stats: window.stats };
-    });
+      return { red, size: `${v.videoWidth}x${v.videoHeight}`, contrast: Math.round(sum / 99), frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, stats: window.stats };
+    }, mode === 'photo' ? [1800, 850] : [1700, 1300]);
     await tv.close(); return seen;
   };
   try {
+    if (mode === 'photo') { // the camera file lies on its side; the red corner must end up top right
+      const seen = await watch(); console.log('photo', seen);
+      assert.equal(seen.size, '3840x2160'); assert(seen.contrast > 150, 'one-pixel lines must survive'); assert.equal(seen.red, 'top-right');
+      return console.log('PASS');
+    }
     const full = await watch(); console.log('4K TV', full);
     assert.equal(full.size, '3024x1964'); assert(full.contrast > 180, 'one-pixel lines must survive');
     const plain = await watch(() => { const f = MediaSource.isTypeSupported; MediaSource.isTypeSupported = (t) => !/640033/.test(t) && f.call(MediaSource, t); });

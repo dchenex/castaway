@@ -9,13 +9,16 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var status = "Starting…"
     @Published private(set) var needsPermission = false
 
+    @Published private(set) var showingPhotos = false
+    let photos = PhotoShow()
+
     /// Pictures first, or motion first. Changing it takes effect at once.
     @Published var sharpest = UserDefaults.standard.object(forKey: "sharpest") as? Bool ?? true {
         didSet {
             guard sharpest != oldValue else { return }
             UserDefaults.standard.set(sharpest, forKey: "sharpest")
-            feed?.video.setQuality(quality)
-            if isSharing, let filter { Task { await share(filter) } }
+            if !showingPhotos { feed?.video.setQuality(quality) }
+            if isSharing, !showingPhotos, let filter { Task { await share(filter) } }
         }
     }
     private var quality: VideoPipeline.Quality { sharpest ? .sharp : .smooth }
@@ -41,6 +44,9 @@ final class Sharer: NSObject, ObservableObject {
         } catch {
             problem = "Could not start sharing on this network: \(error)"
         }
+        photos.show = { [weak self] picture in
+            self?.feed?.video.capture(picture, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()))
+        }
         let picker = SCContentSharingPicker.shared
         var options = SCContentSharingPickerConfiguration()
         options.allowedPickerModes = [.singleDisplay, .singleWindow, .singleApplication]
@@ -59,14 +65,28 @@ final class Sharer: NSObject, ObservableObject {
         let old = stream
         stream = nil
         feed?.pause()
+        photos.clear(); showingPhotos = false
         setSharing(false)
         if let old { Task { try? await old.stopCapture() } }
+    }
+
+    func showPhotos(_ sources: [PhotoShow.Source]) {
+        guard !sources.isEmpty, let feed else { return }
+        stop()
+        problem = nil; needsPermission = false
+        feed.video.setQuality(.sharp)
+        feed.resume()
+        showingPhotos = true
+        photos.start(sources)
+        setSharing(true)
     }
 
     private func share(_ filter: SCContentFilter) async {
         guard let feed else { return }
         self.filter = filter
+        if showingPhotos { photos.clear(); showingPhotos = false; feed.pause() }
         if let old = stream { stream = nil; try? await old.stopCapture() }
+        feed.video.setQuality(quality)
         let size = filter.contentRect.size, pixels = CGFloat(filter.pointPixelScale)
         let scale = min(1, CGFloat(quality.maxWidth) / (size.width * pixels), CGFloat(quality.maxHeight) / (size.height * pixels))
         let settings = SCStreamConfiguration()

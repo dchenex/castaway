@@ -11,7 +11,9 @@ Needs macOS 14 or newer and no particular browser on the Mac.
    and open it. macOS blocks it the first time because it is not signed with a paid Apple
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
 2. Open the address it shows, code included, in the TV's web browser and press OK.
-3. Click **Choose screen or window** and pick what to show. Sound is included.
+3. Click **Screen or window** and pick what to show, with sound. Or click **Photos** to
+   send pictures at up to 4K, whatever your Mac's screen size. Move with the arrow keys or
+   turn on the slideshow.
 
 If macOS asks about screen recording or incoming connections, allow both.
 
