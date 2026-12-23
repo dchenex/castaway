@@ -87,7 +87,7 @@ final class Sharer: NSObject, ObservableObject {
 
     func pickFromGoogle() {
         guard let googleClient, googleTask == nil else { return }
-        stop()
+        stop(keepGoogle: true) // pick() clears the last selection itself
         let google = self.google ?? GooglePhotos(client: googleClient) { url in Task { @MainActor in NSWorkspace.shared.open(url) } }
         self.google = google
         problem = nil
