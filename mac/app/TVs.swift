@@ -65,7 +65,7 @@ final class TVs: ObservableObject {
                         }
                     }
                 }
-                notes[tv.id] = "Opened on the TV."
+                notes[tv.id] = "Opened. Press OK on the TV remote for full screen, which also keeps its screen saver away."
             } catch { notes[tv.id] = (error as? LGTV.Trouble)?.text ?? "That did not work: \(error.localizedDescription)" }
             busy.remove(tv.id)
         }
