@@ -193,7 +193,7 @@ final class LGTV {
                     var interface = in_addr(s_addr: inet_addr(own))
                     setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &interface, socklen_t(MemoryLayout<in_addr>.size))
                     withUnsafePointer(to: &group) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = sendto(fd, question, question.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { let r = sendto(fd, question, question.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)); print("DBG", own, r, r < 0 ? errno : 0) }
                     }
                 }
             }
@@ -201,6 +201,7 @@ final class LGTV {
             let n = withUnsafeMutablePointer(to: &from) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(fd, &buffer, buffer.count, 0, $0, &size) }
             }
+            if n > 0 { print("DBG got", String(decoding: buffer[0..<n], as: UTF8.self)) }
             guard n > 0, let tv = read(String(decoding: buffer[0..<n], as: UTF8.self), from: String(cString: inet_ntoa(from.sin_addr))) else { continue }
             found[tv.id] = tv
         }

@@ -1,0 +1,13 @@
+name: TV search check
+on: push
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers; ifconfig | grep -E "^[a-z]|inet "
+          cd mac/app; swiftc -swift-version 5 TVs.swift Tests/tvs/main.swift -o /tmp/tvs 2>/dev/null
+          npm i --no-save ws playwright >/dev/null 2>&1; node Tests/lg.js /tmp/tvs 4821 2>&1 | head -60; echo ===; sudo /tmp/tvs fresh :8080/1 | head -20 &
+          sleep 40; echo done
