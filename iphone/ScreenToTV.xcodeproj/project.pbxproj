@@ -1,0 +1,543 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		10A8CF74F5A06A17AE94AAE3 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1F787336742AB0A573D9A34 /* Shared.swift */; };
+		1D681535DC72C6E410A78F4A /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6165C2240ADAAC88E514D11A /* VideoToolbox.framework */; };
+		1DB5175E5266108BBEAA2330 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1394016DC24F86FF80128F9 /* SampleHandler.swift */; };
+		2CBF332F707C642B5B81EF4D /* tv.html in Resources */ = {isa = PBXBuildFile; fileRef = 3D03D10DC8A758184F5FA2D6 /* tv.html */; };
+		33130C1CE6E6F609F2CAC4F9 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B24355242A4B0055312A9EF /* Foundation.framework */; };
+		33E54BDF5A2E3191FD8B6CF7 /* Broadcast.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C4768867EDC14AE6F091A1BB /* Broadcast.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		50E2A017DE8DFC5B0659DE27 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B24355242A4B0055312A9EF /* Foundation.framework */; };
+		54CC361B6E76B08C6B1AB5E1 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67B997118AD06429A3E02416 /* VideoPipeline.swift */; };
+		58C6E8D01C13FC09D60939CF /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D99705CF7A61387EBA19D17 /* CoreVideo.framework */; };
+		61FF88C30669B92CF815185A /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B8790F154A0D54D990CE8F96 /* CoreMedia.framework */; };
+		77E2D3AFD3AEF52BB1A682F1 /* ReplayKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4515E4612559BD0F28DFF855 /* ReplayKit.framework */; };
+		7A5B42E9E1904CF61F56EB84 /* FMP4.swift in Sources */ = {isa = PBXBuildFile; fileRef = F008D9B20FA59D1BB5288C75 /* FMP4.swift */; };
+		8011B19AAECF58C40EB413CD /* StreamServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7692881923AB862C67B28EC0 /* StreamServer.swift */; };
+		80F5E69A217DBAF2CB20AC9F /* ScreenToTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC1A7EDA66AC18E5DECC3ADA /* ScreenToTVApp.swift */; };
+		A49340CE1F9B695240D6A1F0 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1F787336742AB0A573D9A34 /* Shared.swift */; };
+		D7BEE14A4C1E76612245946D /* WiFi.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD107FD92AA95CAB4D5F9A87 /* WiFi.swift */; };
+		E91CEC085EC0F2BFF6279274 /* ReplayKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4515E4612559BD0F28DFF855 /* ReplayKit.framework */; };
+		F6958549420280F4D0D1C2D6 /* PCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91CBDE42E380FBED1BD396D /* PCM.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		145BECE92924D20D7839AE80 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F46341EA5D3D12449B82421B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1CFF64D974C2E94B200181AD;
+			remoteInfo = Broadcast;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2868EBB6232382590123523B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				33E54BDF5A2E3191FD8B6CF7 /* Broadcast.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		17AD12DC2C1059141D96B898 /* ScreenToTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ScreenToTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B24355242A4B0055312A9EF /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		3D03D10DC8A758184F5FA2D6 /* tv.html */ = {isa = PBXFileReference; includeInIndex = 1; path = tv.html; sourceTree = "<group>"; };
+		4515E4612559BD0F28DFF855 /* ReplayKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ReplayKit.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/ReplayKit.framework; sourceTree = DEVELOPER_DIR; };
+		5D99705CF7A61387EBA19D17 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/CoreVideo.framework; sourceTree = DEVELOPER_DIR; };
+		6165C2240ADAAC88E514D11A /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/VideoToolbox.framework; sourceTree = DEVELOPER_DIR; };
+		67B997118AD06429A3E02416 /* VideoPipeline.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VideoPipeline.swift; sourceTree = "<group>"; };
+		7692881923AB862C67B28EC0 /* StreamServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamServer.swift; sourceTree = "<group>"; };
+		9EBDA15F00F0588F5ABCCC0B /* Sharing.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Sharing.entitlements; sourceTree = "<group>"; };
+		AD2835A74C1CF597742CF099 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B03BE1F5C726F4048165DA76 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B1394016DC24F86FF80128F9 /* SampleHandler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
+		B8790F154A0D54D990CE8F96 /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/CoreMedia.framework; sourceTree = DEVELOPER_DIR; };
+		C4768867EDC14AE6F091A1BB /* Broadcast.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Broadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C91CBDE42E380FBED1BD396D /* PCM.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
+		DD107FD92AA95CAB4D5F9A87 /* WiFi.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WiFi.swift; sourceTree = "<group>"; };
+		E1F787336742AB0A573D9A34 /* Shared.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
+		F008D9B20FA59D1BB5288C75 /* FMP4.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FMP4.swift; sourceTree = "<group>"; };
+		FC1A7EDA66AC18E5DECC3ADA /* ScreenToTVApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenToTVApp.swift; sourceTree = "<group>"; };
+		FF54A33E3199E10BD75261A1 /* Config.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		556BC29D808081882FCE83D6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				33130C1CE6E6F609F2CAC4F9 /* Foundation.framework in Frameworks */,
+				E91CEC085EC0F2BFF6279274 /* ReplayKit.framework in Frameworks */,
+				1D681535DC72C6E410A78F4A /* VideoToolbox.framework in Frameworks */,
+				61FF88C30669B92CF815185A /* CoreMedia.framework in Frameworks */,
+				58C6E8D01C13FC09D60939CF /* CoreVideo.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6A93AAA8BA76F6D21F0A7646 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50E2A017DE8DFC5B0659DE27 /* Foundation.framework in Frameworks */,
+				77E2D3AFD3AEF52BB1A682F1 /* ReplayKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3C3A14EB622CB9524AF57388 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				9B839C5278C1E8F8AA01C2D8 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		44BD891DF44ED4E9F25DF462 /* StreamCore */ = {
+			isa = PBXGroup;
+			children = (
+				F008D9B20FA59D1BB5288C75 /* FMP4.swift */,
+				C91CBDE42E380FBED1BD396D /* PCM.swift */,
+				7692881923AB862C67B28EC0 /* StreamServer.swift */,
+				3D03D10DC8A758184F5FA2D6 /* tv.html */,
+			);
+			name = StreamCore;
+			path = StreamCore;
+			sourceTree = "<group>";
+		};
+		5CDEC97913887EF25A5ECD64 /* Broadcast */ = {
+			isa = PBXGroup;
+			children = (
+				AD2835A74C1CF597742CF099 /* Info.plist */,
+				B1394016DC24F86FF80128F9 /* SampleHandler.swift */,
+				67B997118AD06429A3E02416 /* VideoPipeline.swift */,
+			);
+			name = Broadcast;
+			path = Broadcast;
+			sourceTree = "<group>";
+		};
+		7A6EFA9C4759D6847D175706 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				17AD12DC2C1059141D96B898 /* ScreenToTV.app */,
+				C4768867EDC14AE6F091A1BB /* Broadcast.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		82AEFCAB7337DFC27D699B8C /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				E1F787336742AB0A573D9A34 /* Shared.swift */,
+				9EBDA15F00F0588F5ABCCC0B /* Sharing.entitlements */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		87CA2EFB2531DC1A73CE77B5 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B03BE1F5C726F4048165DA76 /* Info.plist */,
+				FC1A7EDA66AC18E5DECC3ADA /* ScreenToTVApp.swift */,
+				DD107FD92AA95CAB4D5F9A87 /* WiFi.swift */,
+			);
+			name = App;
+			path = App;
+			sourceTree = "<group>";
+		};
+		9B839C5278C1E8F8AA01C2D8 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				1B24355242A4B0055312A9EF /* Foundation.framework */,
+				4515E4612559BD0F28DFF855 /* ReplayKit.framework */,
+				6165C2240ADAAC88E514D11A /* VideoToolbox.framework */,
+				B8790F154A0D54D990CE8F96 /* CoreMedia.framework */,
+				5D99705CF7A61387EBA19D17 /* CoreVideo.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		E09C75F40C9F8A0188C5E1CB = {
+			isa = PBXGroup;
+			children = (
+				7A6EFA9C4759D6847D175706 /* Products */,
+				3C3A14EB622CB9524AF57388 /* Frameworks */,
+				FF54A33E3199E10BD75261A1 /* Config.xcconfig */,
+				87CA2EFB2531DC1A73CE77B5 /* App */,
+				5CDEC97913887EF25A5ECD64 /* Broadcast */,
+				44BD891DF44ED4E9F25DF462 /* StreamCore */,
+				82AEFCAB7337DFC27D699B8C /* Shared */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1CFF64D974C2E94B200181AD /* Broadcast */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8C9D82062D0A1C08F771B799 /* Build configuration list for PBXNativeTarget "Broadcast" */;
+			buildPhases = (
+				BBB6AB510E8AA52F3E3E2E7E /* Sources */,
+				556BC29D808081882FCE83D6 /* Frameworks */,
+				A424244025CE9596492F3DAA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Broadcast;
+			productName = Broadcast;
+			productReference = C4768867EDC14AE6F091A1BB /* Broadcast.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		AF77512DB221EF86E15BAAAE /* ScreenToTV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 45687E2F639FB034DC87F9AA /* Build configuration list for PBXNativeTarget "ScreenToTV" */;
+			buildPhases = (
+				43D1C6C68440CA16F6CE9599 /* Sources */,
+				6A93AAA8BA76F6D21F0A7646 /* Frameworks */,
+				A12D630E8074B4F7AE0F6C17 /* Resources */,
+				2868EBB6232382590123523B /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				38E6F9A4AFD466185F319BF9 /* PBXTargetDependency */,
+			);
+			name = ScreenToTV;
+			productName = ScreenToTV;
+			productReference = 17AD12DC2C1059141D96B898 /* ScreenToTV.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F46341EA5D3D12449B82421B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = A4C0F51F20AD034543ACD09F /* Build configuration list for PBXProject "ScreenToTV" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E09C75F40C9F8A0188C5E1CB;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 100;
+			productRefGroup = 7A6EFA9C4759D6847D175706 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AF77512DB221EF86E15BAAAE /* ScreenToTV */,
+				1CFF64D974C2E94B200181AD /* Broadcast */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A12D630E8074B4F7AE0F6C17 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A424244025CE9596492F3DAA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2CBF332F707C642B5B81EF4D /* tv.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		43D1C6C68440CA16F6CE9599 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				80F5E69A217DBAF2CB20AC9F /* ScreenToTVApp.swift in Sources */,
+				D7BEE14A4C1E76612245946D /* WiFi.swift in Sources */,
+				10A8CF74F5A06A17AE94AAE3 /* Shared.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BBB6AB510E8AA52F3E3E2E7E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1DB5175E5266108BBEAA2330 /* SampleHandler.swift in Sources */,
+				54CC361B6E76B08C6B1AB5E1 /* VideoPipeline.swift in Sources */,
+				7A5B42E9E1904CF61F56EB84 /* FMP4.swift in Sources */,
+				F6958549420280F4D0D1C2D6 /* PCM.swift in Sources */,
+				8011B19AAECF58C40EB413CD /* StreamServer.swift in Sources */,
+				A49340CE1F9B695240D6A1F0 /* Shared.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		38E6F9A4AFD466185F319BF9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Broadcast;
+			target = 1CFF64D974C2E94B200181AD /* Broadcast */;
+			targetProxy = 145BECE92924D20D7839AE80 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		194EC6D963A08BC6B7858F2D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Shared/Sharing.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Broadcast/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).Broadcast";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		94F06B0693BB3EBB0027E806 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FF54A33E3199E10BD75261A1 /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		BB99A40BDA60CCF3ACD6B7E4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FF54A33E3199E10BD75261A1 /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		BFE3FD4CDD9D6A1CFDF522B0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Shared/Sharing.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C0A321588522AD86BA3099BC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Shared/Sharing.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Broadcast/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID).Broadcast";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C65AF234DA126A7A2B334E16 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Shared/Sharing.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		45687E2F639FB034DC87F9AA /* Build configuration list for PBXNativeTarget "ScreenToTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C65AF234DA126A7A2B334E16 /* Release */,
+				BFE3FD4CDD9D6A1CFDF522B0 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8C9D82062D0A1C08F771B799 /* Build configuration list for PBXNativeTarget "Broadcast" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0A321588522AD86BA3099BC /* Release */,
+				194EC6D963A08BC6B7858F2D /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A4C0F51F20AD034543ACD09F /* Build configuration list for PBXProject "ScreenToTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				94F06B0693BB3EBB0027E806 /* Debug */,
+				BB99A40BDA60CCF3ACD6B7E4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = F46341EA5D3D12449B82421B /* Project object */;
+}

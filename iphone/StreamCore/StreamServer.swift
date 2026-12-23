@@ -1,0 +1,209 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+private let streamSocket = SOCK_STREAM
+private let sendFlags: Int32 = 0
+#else
+import Glibc
+private let streamSocket = Int32(SOCK_STREAM.rawValue)
+private let sendFlags = Int32(MSG_NOSIGNAL)
+#endif
+
+/// A small web server that gives the TV its page and then the live stream.
+///
+/// `GET /` or `/1234` returns the page. `GET /stream?code=1234` never ends: it is a run of packets,
+/// each one type byte, a 4-byte length, then the data.
+final class StreamServer {
+    enum Packet: UInt8 { case codec = 1, setup, video, audio, ping }
+    struct SocketError: Error { let step: String, code: Int32 }
+
+    private static let maxConnections = 24, maxViewers = 4, maxBacklog = 4_000_000
+
+    private final class Viewer {
+        let ready = NSCondition()
+        var queue: [Data] = [], backlog = 0, needsKey = true, closed = false
+    }
+
+    private let page: Data, code: String
+    private let lock = NSLock()
+    private var viewers: [ObjectIdentifier: Viewer] = [:]
+    private var setup: [Data] = []
+    private var connections = 0, wrongCodes = 0, lockedUntil = Date.distantPast
+    private var listener: Int32 = -1
+
+    /// Called when a TV needs a complete picture to start from.
+    var onNeedsKeyFrame: () -> Void = {}
+
+    init(page: Data, code: String) { self.page = page; self.code = code }
+
+    var viewerCount: Int { lock.lock(); defer { lock.unlock() }; return viewers.count }
+
+    /// Starts on the first free port from `first` and returns it.
+    func start(first: UInt16 = 8080) throws -> UInt16 {
+        let fd = socket(AF_INET, streamSocket, 0)
+        guard fd >= 0 else { throw SocketError(step: "socket", code: errno) }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        for port in first..<(first + 10) {
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = 0 // every interface
+            let bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            }
+            guard bound == 0, listen(fd, 16) == 0 else { continue }
+            listener = fd
+            Thread.detachNewThread { [weak self] in
+                while true {
+                    let client = accept(fd, nil, nil)
+                    if client < 0 {
+                        if errno == EINTR || errno == ECONNABORTED { continue }
+                        return
+                    }
+                    guard let self else { close(client); return }
+                    self.admit(client)
+                }
+            }
+            return port
+        }
+        let reason = errno
+        close(fd)
+        throw SocketError(step: "bind", code: reason)
+    }
+
+    func stop() {
+        if listener >= 0 { shutdown(listener, Int32(SHUT_RDWR)); close(listener); listener = -1 }
+        lock.lock(); let all = Array(viewers.values); lock.unlock()
+        for v in all { v.ready.lock(); v.closed = true; v.ready.signal(); v.ready.unlock() }
+    }
+
+    // MARK: Sending
+
+    func setVideo(_ p: FMP4Writer.Parameters) {
+        let packets = [Self.pack(.codec, Data(p.codec.utf8)), Self.pack(.setup, FMP4Writer.initSegment(p))]
+        lock.lock(); setup = packets; lock.unlock()
+    }
+
+    func sendVideo(_ fragment: Data, isKey: Bool) {
+        let packet = Self.pack(.video, fragment)
+        lock.lock(); let all = Array(viewers.values), setup = self.setup; lock.unlock()
+        var askForKey = false
+        for v in all {
+            v.ready.lock()
+            if v.backlog > Self.maxBacklog { // Wi-Fi cannot keep up: skip ahead instead of falling behind
+                v.queue.removeAll(); v.backlog = 0; v.needsKey = true; askForKey = !isKey
+            }
+            if isKey { v.needsKey = false; v.queue += setup }
+            if !v.needsKey { v.queue.append(packet); v.backlog += packet.count; v.ready.signal() }
+            v.ready.unlock()
+        }
+        if askForKey { onNeedsKeyFrame() }
+    }
+
+    func sendAudio(_ stereo16: Data, rate: Double, time: Double) {
+        let packet = Self.pack(.audio, u64(time.bitPattern) + u32(UInt32(rate)) + stereo16)
+        lock.lock(); let all = Array(viewers.values); lock.unlock()
+        for v in all {
+            v.ready.lock()
+            if !v.needsKey { v.queue.append(packet); v.backlog += packet.count; v.ready.signal() }
+            v.ready.unlock()
+        }
+    }
+
+    private static func pack(_ type: Packet, _ body: Data) -> Data { Data([type.rawValue]) + u32(UInt32(body.count)) + body }
+
+    // MARK: Requests
+
+    private func admit(_ fd: Int32) {
+        lock.lock()
+        let ok = connections < Self.maxConnections
+        if ok { connections += 1 }
+        lock.unlock()
+        guard ok else { close(fd); return }
+        var yes: Int32 = 1
+        let int = socklen_t(MemoryLayout<Int32>.size)
+        setsockopt(fd, Int32(IPPROTO_TCP), TCP_NODELAY, &yes, int)
+        #if canImport(Darwin)
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, int)
+        #endif
+        var wait = timeval(tv_sec: 8, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        Thread.detachNewThread { [weak self] in
+            if let self {
+                self.answer(fd)
+                self.lock.lock(); self.connections -= 1; self.lock.unlock()
+            }
+            close(fd)
+        }
+    }
+
+    private func answer(_ fd: Int32) {
+        guard let target = readTarget(fd) else { return reply(fd, "400 Bad Request") }
+        let parts = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = String(parts[0])
+        if path == "/stream" { return stream(fd, query: parts.count > 1 ? String(parts[1]) : "") }
+        if path == "/" || path.dropFirst().allSatisfy(\.isNumber) { return reply(fd, "200 OK", page) }
+        reply(fd, "404 Not Found")
+    }
+
+    private func stream(_ fd: Int32, query: String) {
+        let viewer = Viewer(), key = ObjectIdentifier(viewer)
+        lock.lock()
+        var refusal: String?
+        if Date() < lockedUntil { refusal = "429 Too Many Requests" }
+        else if query != "code=\(code)" {
+            refusal = "403 Forbidden"
+            wrongCodes += 1
+            if wrongCodes >= 5 { wrongCodes = 0; lockedUntil = Date().addingTimeInterval(30) } // stops code guessing
+        } else if viewers.count >= Self.maxViewers { refusal = "503 Service Unavailable" }
+        else { wrongCodes = 0; viewers[key] = viewer }
+        lock.unlock()
+        if let refusal { return reply(fd, refusal) }
+        defer { lock.lock(); viewers[key] = nil; lock.unlock() }
+
+        guard write(fd, Data("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".utf8)) else { return }
+        onNeedsKeyFrame()
+        while true {
+            viewer.ready.lock()
+            if viewer.queue.isEmpty && !viewer.closed { _ = viewer.ready.wait(until: Date().addingTimeInterval(1)) }
+            let batch = viewer.queue, closed = viewer.closed
+            viewer.queue.removeAll(); viewer.backlog = 0
+            viewer.ready.unlock()
+            if closed { return }
+            for packet in batch.isEmpty ? [Self.pack(.ping, Data())] : batch {
+                guard write(fd, packet) else { return }
+            }
+        }
+    }
+
+    private func readTarget(_ fd: Int32) -> String? {
+        var head = Data(), chunk = [UInt8](repeating: 0, count: 2048)
+        while head.range(of: Data("\r\n\r\n".utf8)) == nil {
+            let n = recv(fd, &chunk, chunk.count, 0)
+            guard n > 0, head.count + n <= 16_384 else { return nil }
+            head.append(contentsOf: chunk[0..<n])
+        }
+        let line = String(decoding: head.prefix { $0 != 13 }, as: UTF8.self).split(separator: " ")
+        return line.count == 3 && line[0] == "GET" ? String(line[1]) : nil
+    }
+
+    private func reply(_ fd: Int32, _ status: String, _ body: Data = Data()) {
+        let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
+        _ = write(fd, Data(head.utf8) + body)
+    }
+
+    private func write(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            var sent = 0
+            while sent < raw.count {
+                let n = send(fd, raw.baseAddress! + sent, raw.count - sent, sendFlags)
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { return false }
+                sent += n
+            }
+            return true
+        }
+    }
+}

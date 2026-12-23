@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iPhone on TV</title>
+<style>
+body{margin:0;background:#000;overflow:hidden;font-family:system-ui,sans-serif;color:#eef2f6}
+video{position:fixed;top:0;left:0;width:100vw;height:100vh;object-fit:contain}
+#panel{position:fixed;top:0;left:0;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:4vh;background:#11161d}
+#panel.off{display:none}
+button{font:inherit;font-weight:600;padding:.7em 1.4em;border:0;border-radius:12px;background:#ffc857;color:#1b1400}
+button:focus{outline:4px solid #fff;outline-offset:4px}
+p{max-width:75vw}
+</style></head>
+<body>
+<video id="video" muted playsinline></video>
+<div id="panel"><button id="begin" autofocus>Press OK to show your iPhone</button><p id="status" role="status"></p></div>
+<script>
+// TV browsers are often years old, so this sticks to older JavaScript.
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
+  var source, sb, waiting, codec, run = 0;
+  var stats = window.stats = { seeks: 0, audioPlayed: 0, audioResyncs: 0, audioDropped: 0, segments: 0 };
+
+  function show(text) { $('panel').className = ''; $('status').textContent = text; }
+
+  $('begin').onclick = function () {
+    $('begin').style.display = 'none';
+    if (!code) return show('Add the 4-digit code from your iPhone to the end of the address.');
+    if (!window.MediaSource || !window.fetch || !window.ReadableStream) {
+      return show('This TV\'s browser is too old to receive the stream. Try the browser on a streaming stick or game console.');
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    try { ctx = new AC({ sampleRate: 44100 }); } catch (e) { try { ctx = new AC(); } catch (e2) {} }
+    if (ctx && ctx.resume) ctx.resume();
+    var root = document.documentElement, full = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (full) { try { var f = full.call(root); if (f && f.catch) f.catch(function () {}); } catch (e) {} }
+    connect();
+  };
+
+  function connect() {
+    var me = ++run;
+    show('Connecting…');
+    source = new MediaSource(); sb = null; codec = null; waiting = []; nextTime = 0;
+    video.src = URL.createObjectURL(source);
+    source.addEventListener('sourceopen', feed);
+    fetch('/stream?code=' + encodeURIComponent(code)).then(function (r) {
+      if (r.status === 403) { show('That code is not right. Check the address on your iPhone.'); return; }
+      if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
+      if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+      return read(r.body.getReader(), me);
+    }).catch(function () { retry(me, 2000); });
+  }
+  function retry(me, delay) {
+    if (me !== run) return;
+    run++;
+    if (delay === 2000) show('Waiting for your iPhone. Start the broadcast there.');
+    setTimeout(connect, delay);
+  }
+
+  function read(reader, me) {
+    var buf = new Uint8Array(0);
+    return reader.read().then(function step(r) {
+      if (me !== run) { reader.cancel(); return; }
+      if (r.done) throw new Error('ended');
+      var joined = new Uint8Array(buf.length + r.value.length);
+      joined.set(buf); joined.set(r.value, buf.length); buf = joined;
+      var at = 0, view = new DataView(buf.buffer);
+      while (buf.length - at >= 5) {
+        var size = view.getUint32(at + 1);
+        if (buf.length - at < 5 + size) break;
+        packet(buf[at], buf.slice(at + 5, at + 5 + size));
+        at += 5 + size;
+      }
+      buf = buf.slice(at);
+      return reader.read().then(step);
+    });
+  }
+
+  function packet(type, data) {
+    if (type === 1) codec = String.fromCharCode.apply(null, data);
+    else if (type === 2 || type === 3) { waiting.push(data); feed(); }
+    else if (type === 4) sound(data);
+  }
+
+  function feed() {
+    if (source.readyState !== 'open' || !codec) return;
+    try {
+      if (!sb) {
+        sb = source.addSourceBuffer('video/mp4; codecs="' + codec + '"');
+        sb.addEventListener('updateend', feed);
+      }
+      if (sb.updating) return;
+      if (sb.buffered.length && video.currentTime - sb.buffered.start(0) > 20) {
+        return sb.remove(0, video.currentTime - 10); // keep the TV's memory small
+      }
+      if (waiting.length) { sb.appendBuffer(waiting.shift()); stats.segments++; }
+    } catch (e) { console.log('player', e.message); retry(run, 1000); }
+  }
+
+  // Stay close to live: jump if far behind, play slightly fast if a little behind.
+  setInterval(function () {
+    var b = video.buffered;
+    if (!b.length) return;
+    var start = b.start(b.length - 1), end = b.end(b.length - 1), behind = end - video.currentTime;
+    if (video.currentTime < start || behind > 1.2) { video.currentTime = Math.max(start, end - 0.15); video.playbackRate = 1; stats.seeks++; }
+    else if (behind > 0.6) video.playbackRate = 1.1;
+    else if (behind < 0.2) video.playbackRate = 0.96; // build a small cushion so still screens do not stutter
+    else if (behind < 0.4) video.playbackRate = 1;
+    if (video.paused) { var p = video.play(); if (p) p.catch(function () {}); }
+    if (video.readyState >= 2) $('panel').className = 'off';
+  }, 100);
+
+  // Sound: 8-byte time, 4-byte rate, then 16-bit stereo samples.
+  function sound(data) {
+    if (!ctx || video.readyState < 2) return;
+    var view = new DataView(data.buffer, data.byteOffset), rate = view.getUint32(8), n = (data.length - 12) >> 2;
+    if (!n) return;
+    var when = ctx.currentTime + view.getFloat64(0) - video.currentTime;
+    if (Math.abs(when - nextTime) > 0.2) { nextTime = when; stats.audioResyncs++; }
+    if (nextTime < ctx.currentTime || nextTime > ctx.currentTime + 3) { nextTime = 0; stats.audioDropped++; return; }
+    var buffer = ctx.createBuffer(2, n, rate), left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    for (var i = 0; i < n; i++) {
+      left[i] = view.getInt16(12 + i * 4, true) / 32768;
+      right[i] = view.getInt16(14 + i * 4, true) / 32768;
+    }
+    var node = ctx.createBufferSource();
+    node.buffer = buffer; node.connect(window.testTap || ctx.destination); node.start(nextTime);
+    nextTime += n / rate; stats.audioPlayed++;
+  }
+})();
+</script></body></html>

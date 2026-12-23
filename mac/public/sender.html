@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi Screen Share</title><link rel="stylesheet" href="/style.css"></head>
+<body class="sender"><main>
+  <h1>Share this screen</h1>
+  <section id="setup">
+    <h2>1. Open this address in your TV's web browser</h2>
+    <div id="urls" class="url">Finding address…</div>
+    <h2>2. Pick your TV when its code appears</h2>
+    <div id="tvs" aria-live="polite"></div>
+    <label class="mode">Best for
+      <select id="mode">
+        <option value="motion">Video and games (smooth)</option>
+        <option value="detail">Text and slides (sharp)</option>
+      </select>
+    </label>
+  </section>
+  <section id="live" hidden>
+    <video id="preview" autoplay muted playsinline></video>
+    <p id="stats" class="muted"></p>
+    <button id="stop" class="danger">Stop sharing</button>
+  </section>
+  <p id="status" role="status"></p>
+</main><script src="/sender.js"></script></body></html>

@@ -1,0 +1,194 @@
+import CoreMedia
+import CoreVideo
+import Foundation
+import ImageIO
+import VideoToolbox
+
+/// Scales and turns each screen picture for the TV, then compresses it with the phone's video chip.
+/// iOS stops a broadcast that uses more than about 50 MB, so at most one captured picture is kept.
+final class VideoPipeline {
+    private static let maxWidth = 1920, maxHeight = 1080, bitrate = 8_000_000
+    private static let minFrameGap = 0.030 // about 30 pictures a second
+
+    private let server: StreamServer
+    private let queue = DispatchQueue(label: "video")
+    private let muxLock = NSLock()
+    private let muxer = FMP4Writer()
+    private var parameters: FMP4Writer.Parameters?
+
+    private var last: (image: CVPixelBuffer, orientation: CGImagePropertyOrientation)?
+    private var lastTime = CMTime.zero
+    private var needsKey = true
+    private var repeater: DispatchSourceTimer?
+
+    private var encoder: VTCompressionSession?
+    private var encoderSize = (width: 0, height: 0)
+    private var scaler: VTPixelTransferSession?
+    private var rotator: VTPixelRotationSession?
+    private var scaledPool: Pool?, rotatedPool: Pool?
+
+    init(server: StreamServer) {
+        self.server = server
+        VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &scaler)
+        VTPixelRotationSessionCreate(kCFAllocatorDefault, &rotator)
+        // iOS sends nothing while the screen is still. Repeat the last picture so the TV
+        // never runs dry and a TV that has just joined gets something to show.
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        timer.setEventHandler { [weak self] in self?.repeatIfStill() }
+        timer.resume()
+        repeater = timer
+    }
+
+    func requestKeyFrame() { queue.async { self.needsKey = true } }
+
+    func streamTime(_ seconds: Double) -> Double? {
+        muxLock.lock(); defer { muxLock.unlock() }
+        return muxer.streamTime(seconds)
+    }
+
+    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime) {
+        queue.sync {
+            last = (image, orientation)
+            guard (time - lastTime).seconds >= Self.minFrameGap else { return }
+            encode(image, orientation, time)
+        }
+    }
+
+    func stop() {
+        queue.sync {
+            repeater?.cancel()
+            last = nil
+            closeEncoder()
+        }
+    }
+
+    private func repeatIfStill() {
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        guard let last, (now - lastTime).seconds > 0.15 else { return }
+        encode(last.image, last.orientation, now)
+    }
+
+    private func encode(_ image: CVPixelBuffer, _ orientation: CGImagePropertyOrientation, _ time: CMTime) {
+        guard server.viewerCount > 0, time > lastTime, let picture = prepare(image, orientation) else { return }
+        let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
+        if encoder == nil || encoderSize != (width, height) { openEncoder(width, height) }
+        guard let encoder else { return }
+        lastTime = time
+
+        let options = needsKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
+        let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: picture, presentationTimeStamp: time,
+                                                     duration: .invalid, frameProperties: options, infoFlagsOut: nil) { [weak self] status, _, sample in
+            if status == noErr, let sample { self?.deliver(sample) }
+        }
+        if status == noErr { needsKey = false } else { closeEncoder() } // reopened on the next picture
+    }
+
+    // MARK: Shape
+
+    private func prepare(_ image: CVPixelBuffer, _ orientation: CGImagePropertyOrientation) -> CVPixelBuffer? {
+        let rotation: CFString?
+        switch orientation {
+        case .right, .rightMirrored: rotation = kVTRotation_CW90
+        case .left, .leftMirrored: rotation = kVTRotation_CCW90
+        case .down, .downMirrored: rotation = kVTRotation_180
+        default: rotation = nil
+        }
+        let sideways = rotation == kVTRotation_CW90 || rotation == kVTRotation_CCW90
+        let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
+        let limitW = sideways ? Self.maxHeight : Self.maxWidth, limitH = sideways ? Self.maxWidth : Self.maxHeight
+        let scale = min(1, Double(limitW) / Double(w), Double(limitH) / Double(h))
+        let sw = Int(Double(w) * scale) & ~1, sh = Int(Double(h) * scale) & ~1
+
+        var picture = image
+        if sw != w || sh != h {
+            if scaledPool?.matches(sw, sh) != true { scaledPool = Pool(sw, sh) }
+            guard let scaler, let out = scaledPool?.next(),
+                  VTPixelTransferSessionTransferImage(scaler, from: picture, to: out) == noErr else { return nil }
+            picture = out
+        }
+        guard let rotation else { return picture }
+        let rw = sideways ? sh : sw, rh = sideways ? sw : sh
+        if rotatedPool?.matches(rw, rh) != true { rotatedPool = Pool(rw, rh) }
+        guard let rotator, let out = rotatedPool?.next() else { return nil }
+        VTSessionSetProperty(rotator, key: kVTPixelRotationPropertyKey_Rotation, value: rotation)
+        return VTPixelRotationSessionRotateImage(rotator, picture, out) == noErr ? out : nil
+    }
+
+    // MARK: Compression
+
+    private func openEncoder(_ width: Int, _ height: Int) {
+        closeEncoder()
+        var session: VTCompressionSession?
+        let status = VTCompressionSessionCreate(allocator: kCFAllocatorDefault, width: Int32(width), height: Int32(height),
+                                                codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
+                                                imageBufferAttributes: nil, compressedDataAllocator: nil,
+                                                outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+        guard status == noErr, let session else { return }
+        func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(session, key: key, value: value) }
+        set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
+        set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
+        set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_4_0)
+        set(kVTCompressionPropertyKey_ExpectedFrameRate, 30 as CFNumber)
+        set(kVTCompressionPropertyKey_AverageBitRate, Self.bitrate as CFNumber)
+        set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 4 as CFNumber)
+        VTCompressionSessionPrepareToEncodeFrames(session)
+        encoder = session
+        encoderSize = (width, height)
+        needsKey = true
+    }
+
+    private func closeEncoder() {
+        guard let encoder else { return }
+        VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid)
+        VTCompressionSessionInvalidate(encoder)
+        self.encoder = nil
+    }
+
+    private func deliver(_ sample: CMSampleBuffer) {
+        guard let frame = try? sample.dataBuffer?.dataBytes(), let format = sample.formatDescription else { return }
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+        let isKey = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
+
+        muxLock.lock(); defer { muxLock.unlock() }
+        if isKey, let sps = parameterSet(format, 0), let pps = parameterSet(format, 1), sps.count > 3 {
+            let size = CMVideoFormatDescriptionGetDimensions(format)
+            let now = FMP4Writer.Parameters(sps: sps, pps: pps, width: Int(size.width), height: Int(size.height))
+            if now != parameters { parameters = now; server.setVideo(now) }
+        }
+        server.sendVideo(muxer.fragment(frame: frame, time: sample.presentationTimeStamp.seconds, isKey: isKey), isKey: isKey)
+    }
+
+    private func parameterSet(_ format: CMFormatDescription, _ index: Int) -> [UInt8]? {
+        var pointer: UnsafePointer<UInt8>?, size = 0
+        let status = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &pointer,
+                                                                        parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+        guard status == noErr, let pointer else { return nil }
+        return Array(UnsafeBufferPointer(start: pointer, count: size))
+    }
+}
+
+/// Reuses picture memory instead of allocating it 30 times a second.
+private final class Pool {
+    private let width: Int, height: Int
+    private var pool: CVPixelBufferPool?
+
+    init(_ width: Int, _ height: Int) {
+        self.width = width; self.height = height
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [CFString: Any],
+        ]
+        CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool)
+    }
+
+    func matches(_ w: Int, _ h: Int) -> Bool { w == width && h == height }
+
+    func next() -> CVPixelBuffer? {
+        guard let pool else { return nil }
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+        return buffer
+    }
+}
