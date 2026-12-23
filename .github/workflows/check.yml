@@ -8,6 +8,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sw_vers; ifconfig | grep -E "^[a-z]|inet "
-          cd mac/app; swiftc -swift-version 5 TVs.swift Tests/tvs/main.swift -o /tmp/tvs 2>/dev/null
-          npm i --no-save ws playwright >/dev/null 2>&1; node Tests/lg.js /tmp/tvs 4821 2>&1 | head -60; echo ===; sudo /tmp/tvs fresh :8080/1 | head -20 &
-          sleep 40; echo done
+          cd mac/app; swiftc -swift-version 5 TVs.swift Tests/tvs/main.swift -o /tmp/tvs
+          npm i --no-save ws playwright >/dev/null 2>&1; npx playwright install chromium >/dev/null 2>&1; ./build.sh >/dev/null 2>&1; defaults write com.example.wifiscreenshare code 4821; open "build/Wi-Fi Screen Share.app"; sleep 4; node Tests/lg.js /tmp/tvs 4821 2>&1 | head -60
+          echo done

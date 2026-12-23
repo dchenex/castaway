@@ -14,6 +14,7 @@ final class TVs: ObservableObject {
     @Published private(set) var list: [TV]
     @Published private(set) var notes: [String: String] = [:]
     @Published private(set) var busy: Set<String> = []
+    @Published private(set) var isBlocked = false // macOS asks before an app may look around the network
     private let store: UserDefaults
     private var timer: Timer?
 
@@ -30,7 +31,11 @@ final class TVs: ObservableObject {
 
     private func search() {
         Thread.detachNewThread {
-            for tv in LGTV.find() { Task { @MainActor [weak self] in self?.found(tv) } }
+            let (tvs, blocked) = LGTV.find()
+            Task { @MainActor [weak self] in
+                if self?.isBlocked != blocked { self?.isBlocked = blocked }
+                for tv in tvs { self?.found(tv) }
+            }
         }
     }
 
@@ -173,10 +178,10 @@ final class LGTV {
 
     // MARK: Finding
 
-    /// Asks the network for LG TVs and collects answers for three seconds. Blocks.
-    static func find() -> [TVs.TV] {
+    /// Asks the network for LG TVs and collects answers for three seconds. Waits for them.
+    static func find() -> (found: [TVs.TV], blocked: Bool) {
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
-        guard fd >= 0 else { return [] }
+        guard fd >= 0 else { return ([], false) }
         defer { close(fd) }
         var wait = timeval(tv_sec: 0, tv_usec: 300_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
@@ -185,7 +190,7 @@ final class LGTV {
         let question = [UInt8]("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: \(service)\r\n\r\n".utf8)
         var found: [String: TVs.TV] = [:]
         let end = Date().addingTimeInterval(3)
-        var asked = 0
+        var asked = 0, sent = false, refused = false
         while Date() < end {
             if asked < 2 { // twice, because Wi-Fi loses some
                 asked += 1
@@ -193,7 +198,10 @@ final class LGTV {
                     var interface = in_addr(s_addr: inet_addr(own))
                     setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &interface, socklen_t(MemoryLayout<in_addr>.size))
                     withUnsafePointer(to: &group) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { let r = sendto(fd, question, question.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)); print("DBG", own, r, r < 0 ? errno : 0) }
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                            if sendto(fd, question, question.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) > 0 { sent = true }
+                            else if errno == EHOSTUNREACH { refused = true } // what macOS answers without permission
+                        }
                     }
                 }
             }
@@ -201,11 +209,10 @@ final class LGTV {
             let n = withUnsafeMutablePointer(to: &from) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(fd, &buffer, buffer.count, 0, $0, &size) }
             }
-            if n > 0 { print("DBG got", String(decoding: buffer[0..<n], as: UTF8.self)) }
             guard n > 0, let tv = read(String(decoding: buffer[0..<n], as: UTF8.self), from: String(cString: inet_ntoa(from.sin_addr))) else { continue }
             found[tv.id] = tv
         }
-        return Array(found.values)
+        return (Array(found.values), refused && !sent)
     }
 
     private static let service = "urn:lge-com:service:webos-second-screen:1"
