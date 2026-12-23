@@ -1,7 +1,7 @@
 name: Build Mac app
 on:
   push:
-    paths: ['mac/**', 'iphone/StreamCore/**', 'iphone/Broadcast/**', '.github/workflows/mac.yml']
+    paths: ['mac/**', 'iphone/StreamCore/**', 'iphone/Broadcast/**', 'iphone/Video/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 permissions:
   contents: read

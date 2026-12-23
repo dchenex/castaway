@@ -4,3 +4,5 @@ xcuserdata/
 DerivedData/
 build/
 mac/app/build/
+build-sim/
+sim.log

@@ -24,3 +24,12 @@ jobs:
           test -f PlugIns/Broadcast.appex/tv.html
           plutil -p Info.plist | grep -E 'AppGroup|CFBundleIdentifier'
           plutil -p PlugIns/Broadcast.appex/Info.plist | grep -E 'AppGroup|CFBundleIdentifier|SampleHandler'
+          plutil -p PlugIns/Share.appex/Info.plist | grep -E 'AppGroup|AppScheme|CFBundleIdentifier|MaxCount'
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i --no-save playwright >/dev/null && npx playwright install chromium >/dev/null
+      - name: Show photos from a simulated iPhone on a simulated TV
+        run: iphone/Tests/simulator.sh
