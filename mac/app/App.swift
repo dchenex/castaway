@@ -11,11 +11,12 @@ struct WiFiScreenShareApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ note: Notification) { GooglePhotos.emptyFolder() }
 }
 
 struct ContentView: View {
     @StateObject private var sharer = Sharer()
-    @State private var pickingPhotos = false
+    @State private var pickingPhotos = false, settingUpGoogle = false
     @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
@@ -36,8 +37,12 @@ struct ContentView: View {
                     Button("Screen or window…") { sharer.choose() }
                     Menu("Photos") {
                         Button("From the Photos app…") { pickingPhotos = true }
+                        Button("From Google Photos…") { if sharer.googleClient == nil { settingUpGoogle = true } else { sharer.pickFromGoogle() } }
                         Button("From files or a folder…") { sharer.showPhotos(PhotoShow.pickFiles()) }
-                    }.fixedSize()
+                        Divider()
+                        Button("Google Photos setup…") { settingUpGoogle = true }
+                    }.fixedSize().disabled(sharer.googleTask != nil)
+                    if sharer.googleTask != nil { Button("Cancel") { sharer.cancelGoogle() } }
                     if sharer.isSharing { Button("Stop sharing", role: .destructive) { sharer.stop() } }
                 }.controlSize(.large)
                 if sharer.showingPhotos { PhotoControls(photos: sharer.photos) }
@@ -56,9 +61,50 @@ struct ContentView: View {
             }
         }
         .padding(24).frame(width: 460, alignment: .leading)
+        .sheet(isPresented: $settingUpGoogle) { GoogleSetup(sharer: sharer) }
         .photosPicker(isPresented: $pickingPhotos, selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
         .onChange(of: picked) { _, items in
             if !items.isEmpty { sharer.showPhotos(items.map(PhotoShow.Source.library)); picked = [] }
+        }
+    }
+}
+
+/// Google only lets an app read photos through a sign-in client that belongs to someone. This walks through making one.
+struct GoogleSetup: View {
+    @ObservedObject var sharer: Sharer
+    @Environment(\.dismiss) private var dismiss
+    @State private var choosing = false, wrongFile = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Connect Google Photos").font(.title2.bold())
+            Text("You do this once, with the Google account that has your photos.")
+            step(1, "Create a project in Google Cloud.", "Create project", "https://console.cloud.google.com/projectcreate")
+            step(2, "Turn on the Google Photos Picker API.", "Open the API", "https://console.cloud.google.com/apis/library/photospicker.googleapis.com")
+            step(3, "Fill in the consent screen as External, and add yourself as a test user.", "Consent screen", "https://console.cloud.google.com/auth/audience")
+            step(4, "Create a client of type Desktop app and download its JSON file.", "Create client", "https://console.cloud.google.com/auth/clients/create")
+            step(5, "Add the file here.", nil, nil)
+            if wrongFile { Text("That is not a Desktop app client file.").foregroundStyle(.red) }
+            HStack {
+                Button("Choose JSON file…") { choosing = true }.keyboardShortcut(.defaultAction)
+                if sharer.googleClient != nil { Label("Added", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24).frame(width: 520)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { result in
+            guard case .success(let url) = result else { return }
+            wrongFile = !sharer.addGoogleClient(url)
+            if !wrongFile { dismiss(); sharer.pickFromGoogle() }
+        }
+    }
+
+    private func step(_ number: Int, _ text: String, _ title: String?, _ link: String?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("\(number). \(text)").fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            if let title, let link { Link(title, destination: URL(string: link)!) }
         }
     }
 }

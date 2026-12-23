@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// The photos picked for the TV, and which one is showing.
 @MainActor
 final class PhotoShow: ObservableObject {
-    enum Source { case file(URL), library(PhotosPickerItem) }
+    enum Source: Sendable { case file(URL), library(PhotosPickerItem), google(GooglePhotos, String) }
 
     @Published private(set) var preview: CGImage?
     @Published private(set) var message: String?
@@ -62,6 +62,9 @@ final class PhotoShow: ObservableObject {
             case .file(let url): image = CGImageSourceCreateWithURL(url as CFURL, nil)
             case .library(let item):
                 let data = try? await item.loadTransferable(type: Data.self)
+                image = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+            case .google(let google, let id):
+                let data = try? await google.photo(id)
                 image = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
             }
             guard let image, !Task.isCancelled else { return nil }

@@ -28,6 +28,8 @@ jobs:
           pkill -x WiFiScreenShare
       - uses: actions/upload-artifact@v4
         with: { name: screenshot, path: window.png, if-no-files-found: ignore }
+      - name: Pick photos from a stand-in for Google
+        run: node mac/app/Tests/google.js mac/app/build/google
       - name: Stream a drawn screen to a simulated TV
         run: |
           npm i --no-save playwright >/dev/null && npx playwright install chromium >/dev/null

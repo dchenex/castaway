@@ -15,6 +15,11 @@ Needs macOS 14 or newer and no particular browser on the Mac.
    send pictures at up to 4K, whatever your Mac's screen size. Move with the arrow keys or
    turn on the slideshow.
 
+**Google Photos:** choose **Photos > From Google Photos**. The first time, the app walks you
+through making a free sign-in client in Google Cloud. After that you pick photos on
+Google's own page, and the app can read only those. It fetches copies sized for a 4K
+screen into a temporary folder, which it empties when the show ends or the app quits.
+
 If macOS asks about screen recording or incoming connections, allow both.
 
 ## Without the app (Windows or older Macs)

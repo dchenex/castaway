@@ -12,6 +12,11 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var showingPhotos = false
     let photos = PhotoShow()
 
+    /// The client file from Google Cloud, once it has been added.
+    @Published private(set) var googleClient = UserDefaults.standard.data(forKey: "googleClient").flatMap { try? JSONDecoder().decode(GoogleClient.self, from: $0) }
+    @Published private(set) var googleTask: Task<Void, Never>?
+    private var google: GooglePhotos?
+
     /// Pictures first, or motion first. Changing it takes effect at once.
     @Published var sharpest = UserDefaults.standard.object(forKey: "sharpest") as? Bool ?? true {
         didSet {
@@ -44,6 +49,7 @@ final class Sharer: NSObject, ObservableObject {
         } catch {
             problem = "Could not start sharing on this network: \(error)"
         }
+        GooglePhotos.emptyFolder() // in case the last run ended badly
         photos.show = { [weak self] picture in
             self?.feed?.video.capture(picture, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }
@@ -61,7 +67,8 @@ final class Sharer: NSObject, ObservableObject {
 
     func choose() { problem = nil; needsPermission = false; SCContentSharingPicker.shared.present() }
 
-    func stop() {
+    func stop(keepGoogle: Bool = false) {
+        if !keepGoogle, let google { Task { await google.finish() } } // deletes the temporary copies
         let old = stream
         stream = nil
         feed?.pause()
@@ -70,9 +77,38 @@ final class Sharer: NSObject, ObservableObject {
         if let old { Task { try? await old.stopCapture() } }
     }
 
-    func showPhotos(_ sources: [PhotoShow.Source]) {
-        guard !sources.isEmpty, let feed else { return }
+    /// Remembers the client file. Returns false if it is not one.
+    func addGoogleClient(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url), let client = GoogleClient(json: data) else { return false }
+        googleClient = client; google = nil
+        UserDefaults.standard.set(try? JSONEncoder().encode(client), forKey: "googleClient")
+        return true
+    }
+
+    func pickFromGoogle() {
+        guard let googleClient, googleTask == nil else { return }
         stop()
+        let google = self.google ?? GooglePhotos(client: googleClient) { url in Task { @MainActor in NSWorkspace.shared.open(url) } }
+        self.google = google
+        problem = nil
+        googleTask = Task {
+            defer { googleTask = nil; refresh() }
+            do {
+                let ids = try await google.pick()
+                if ids.isEmpty { problem = "No photos were picked." }
+                showPhotos(ids.map { .google(google, $0) }, keepGoogle: true)
+            } catch is CancellationError {
+            } catch let error as URLError where error.code == .cancelled {
+            } catch { problem = error.localizedDescription }
+        }
+        refresh()
+    }
+
+    func cancelGoogle() { googleTask?.cancel() }
+
+    func showPhotos(_ sources: [PhotoShow.Source], keepGoogle: Bool = false) {
+        guard !sources.isEmpty, let feed else { return }
+        stop(keepGoogle: keepGoogle)
         problem = nil; needsPermission = false
         feed.video.setQuality(.sharp)
         feed.resume()
@@ -84,6 +120,7 @@ final class Sharer: NSObject, ObservableObject {
     private func share(_ filter: SCContentFilter) async {
         guard let feed else { return }
         self.filter = filter
+        if let google { await google.finish() }
         if showingPhotos { photos.clear(); showingPhotos = false; feed.pause() }
         if let old = stream { stream = nil; try? await old.stopCapture() }
         feed.video.setQuality(quality)
@@ -146,7 +183,8 @@ final class Sharer: NSObject, ObservableObject {
         if now != addresses { addresses = now }
         let tvs = feed?.server.viewerCount ?? 0
         let text: String
-        if let problem { text = problem }
+        if googleTask != nil { text = "Sign in and pick photos in your browser, then press Done there…" }
+        else if let problem { text = problem }
         else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
         else { text = tvs == 0 ? "Not sharing." : "Your TV is connected. Choose what to show." }
         if text != status { status = text }
