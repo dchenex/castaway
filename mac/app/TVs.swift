@@ -65,7 +65,7 @@ final class TVs: ObservableObject {
                         }
                     }
                 }
-                notes[tv.id] = "Opened on the TV."
+                notes[tv.id] = "Opened. Press OK on the TV remote for full screen, which also keeps its screen saver away."
             } catch { notes[tv.id] = (error as? LGTV.Trouble)?.text ?? "That did not work: \(error.localizedDescription)" }
             busy.remove(tv.id)
         }
@@ -90,6 +90,7 @@ final class LGTV {
         var hello = Self.hello
         if let key { hello["client-key"] = key }
         try await send(["type": "register", "id": "hello", "payload": hello])
+        var asked = false
         while true { // the TV first says that it is asking, then what the person chose
             let answer = try await receive(within: 60, else: "Nobody allowed it on the TV. Try again.")
             let payload = answer["payload"] as? [String: Any]
@@ -97,18 +98,27 @@ final class LGTV {
                 if let key = payload?["client-key"] as? String { event(.allowed(key)) }
                 break
             }
-            if answer["type"] as? String == "error" { throw Trouble(text: "The TV said no. Try again, and choose Allow on the TV.") }
-            if payload?["pairingType"] != nil { event(.asking) }
-        }
-        try await send(["type": "request", "id": "open", "uri": "ssap://system.launcher/open", "payload": ["target": "http://\(mine)\(path)"]])
-        while true {
-            let answer = try await receive(within: 10, else: "The TV did not answer.")
-            guard answer["id"] as? String == "open" else { continue }
-            if answer["type"] as? String == "error" || (answer["payload"] as? [String: Any])?["returnValue"] as? Bool == false {
-                throw Trouble(text: "The TV would not open its browser: \(answer["error"] as? String ?? "no reason given").")
+            if answer["type"] as? String == "error" {
+                let reason = answer["error"] as? String ?? "no reason given"
+                throw Trouble(text: asked ? "Not allowed on the TV (\(reason)). Try again, and choose Allow or Accept on the TV."
+                    : "The TV refused without asking you. It said: \(reason)")
             }
-            return
+            if payload?["pairingType"] != nil { asked = true; event(.asking) }
         }
+        let page = "http://\(mine)\(path)"
+        // Two ways to say the same thing, in case a TV does not take the first.
+        let ways: [(String, [String: Any])] = [("system.launcher/open", ["target": page]),
+                                               ("com.webos.applicationManager/launch", ["id": "com.webos.app.browser", "params": ["target": page]])]
+        var reasons: [String] = []
+        for (uri, payload) in ways {
+            try await send(["type": "request", "id": uri, "uri": "ssap://\(uri)", "payload": payload])
+            var answer: [String: Any]
+            repeat { answer = try await receive(within: 10, else: "The TV did not answer.") } while answer["id"] as? String != uri
+            let result = answer["payload"] as? [String: Any]
+            if answer["type"] as? String != "error", result?["returnValue"] as? Bool != false { return }
+            reasons.append(answer["error"] as? String ?? result?["errorText"] as? String ?? "no reason given")
+        }
+        throw Trouble(text: "The TV would not open its browser. It said: \(reasons.joined(separator: "; "))")
     }
 
     /// This Mac's address as the TV sees it, so the right one is sent when there are several.
@@ -146,7 +156,7 @@ final class LGTV {
     }
 
     private func send(_ message: [String: Any]) async throws {
-        let data = try JSONSerialization.data(withJSONObject: message)
+        let data = try JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes)
         let context = NWConnection.ContentContext(identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
         link?.send(content: data, contentContext: context, isComplete: true, completion: .idempotent)
     }
@@ -231,20 +241,11 @@ final class LGTV {
 
     // MARK: Introduction
 
-    /// Only asks to open things. TVs expect the signed part, which LG published in its Connect SDK for apps like this one.
+    /// Only asks to open things. Many projects sign this with LG's old test certificate, but newer TVs refuse
+    /// that without asking anyone ("403 Pairing rejected: blacklisted certificate detected").
     private static let hello: [String: Any] = [
         "forcePairing": false, "pairingType": "PROMPT",
-        "manifest": [
-            "manifestVersion": 1, "appVersion": "1.1", "permissions": ["LAUNCH", "LAUNCH_WEBAPP"],
-            "signatures": [["signatureVersion": 1, "signature": "eyJhbGdvcml0aG0iOiJSU0EtU0hBMjU2Iiwia2V5SWQiOiJ0ZXN0LXNpZ25pbmctY2VydCIsInNpZ25hdHVyZVZlcnNpb24iOjF9.hrVRgjCwXVvE2OOSpDZ58hR+59aFNwYDyjQgKk3auukd7pcegmE2CzPCa0bJ0ZsRAcKkCTJrWo5iDzNhMBWRyaMOv5zWSrthlf7G128qvIlpMT0YNY+n/FaOHE73uLrS/g7swl3/qH/BGFG2Hu4RlL48eb3lLKqTt2xKHdCs6Cd4RMfJPYnzgvI4BNrFUKsjkcu+WD4OO2A27Pq1n50cMchmcaXadJhGrOqH5YmHdOCj5NSHzJYrsW0HPlpuAx/ECMeIZYDh6RMqaFM2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQojoa7NQnAtw=="]],
-            "signed": [
-                "appId": "com.lge.test", "created": "20140509", "serial": "2f930e2d2cfe083771f68e4fe7bb07", "vendorId": "com.lge",
-                "localizedAppNames": ["": "LG Remote App", "ko-KR": "리모컨 앱", "zxx-XX": "ЛГ Rэмotэ AПП"], "localizedVendorNames": ["": "LG Electronics"],
-                "permissions": ["TEST_SECURE", "CONTROL_INPUT_TEXT", "CONTROL_MOUSE_AND_KEYBOARD", "READ_INSTALLED_APPS", "READ_LGE_SDX", "READ_NOTIFICATIONS", "SEARCH",
-                                "WRITE_SETTINGS", "WRITE_NOTIFICATION_ALERT", "CONTROL_POWER", "READ_CURRENT_CHANNEL", "READ_RUNNING_APPS", "READ_UPDATE_INFO",
-                                "UPDATE_FROM_REMOTE_APP", "READ_LGE_TV_INPUT_EVENTS", "READ_TV_CURRENT_TIME"],
-            ] as [String: Any],
-        ] as [String: Any],
+        "manifest": ["manifestVersion": 1, "appVersion": "1.0", "permissions": ["LAUNCH", "LAUNCH_WEBAPP"]] as [String: Any],
     ]
 }
 
