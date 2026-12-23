@@ -23,7 +23,8 @@ const [bin, code] = process.argv.slice(2), ST = 'urn:lge-com:service:webos-secon
     });
   });
   await new Promise((r) => web.listen(3001, r));
-  const run = (how) => new Promise((r) => spawn(bin, [how, `:8080/${code}`], { stdio: 'inherit' }).on('exit', r));
+  // As root, because macOS asks everyone else for permission to use the local network and nobody is there to answer.
+  const run = (how) => new Promise((r) => spawn('sudo', [bin, how, `:8080/${code}`], { stdio: 'inherit' }).on('exit', r));
   assert.equal(await run('fresh'), 0); assert.equal(await run('again'), 0);
   assert.equal(asked, 1, 'the TV must ask only once'); assert.equal(opened.length, 2); console.log(opened);
   assert(mine.some((a) => opened[0] === `http://${a}:8080/${code}`), 'must send an address that others can reach');
