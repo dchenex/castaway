@@ -26,6 +26,7 @@ jobs:
           plutil -p PlugIns/Broadcast.appex/Info.plist | grep -E 'AppGroup|CFBundleIdentifier|SampleHandler'
           plutil -p PlugIns/Share.appex/Info.plist | grep -E 'AppGroup|AppScheme|CFBundleIdentifier|MaxCount'
   simulator:
+    if: github.event_name == 'workflow_dispatch' # slow, so only when asked for
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

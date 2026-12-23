@@ -45,7 +45,7 @@ final class Sharer: NSObject, ObservableObject {
             problem = "Could not start sharing on this network: \(error)"
         }
         UserDefaults.standard.removeObject(forKey: "googleClient") // left by version 0.6
-        ChromeExtension.refresh()
+        BrowserExtension.refresh()
         photos.show = { [weak self] picture in
             self?.feed?.video.capture(picture, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }

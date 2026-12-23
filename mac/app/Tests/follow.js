@@ -3,7 +3,7 @@
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const https = require('https'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
-const [extension, code] = process.argv.slice(2);
+const [extension, code, zen] = process.argv.slice(2); // zen: the browser's program, to test the add-on file there
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'follow-'));
 execSync(`openssl req -x509 -newkey rsa:2048 -nodes -keyout ${dir}/k -out ${dir}/c -days 2 -subj /CN=photos.google.com`, { stdio: 'ignore' });
 
@@ -25,6 +25,46 @@ const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.r
 });
 const post = (headers) => new Promise((ok, no) => http.request({ host: '127.0.0.1', port: 47811, path: '/clear', method: 'POST', headers: { 'X-Seq': '9999999999999', ...headers } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no).end());
 
+async function startChrome(at) {
+  const chrome = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
+    channel: 'chromium', ignoreHTTPSErrors: true,
+    args: [`--disable-extensions-except=${path.resolve(extension)}`, `--load-extension=${path.resolve(extension)}`, '--ignore-certificate-errors',
+      `--host-resolver-rules=MAP photos.google.com 127.0.0.1:${at},MAP *.usercontent.google.com 127.0.0.1:${at}`],
+  });
+  let page;
+  return {
+    open: async (url) => { page = await chrome.newPage(); await page.goto(url); },
+    run: (js) => page.evaluate(js), closeTab: () => page.close(), quit: () => chrome.close(),
+  };
+}
+
+// Adds the add-on for good, restarts Zen, and carries on with what survived.
+async function startZen(at) {
+  const { Builder } = require('selenium-webdriver'), firefox = require('selenium-webdriver/firefox');
+  const proxy = http.createServer().on('connect', (q, socket, head) => { // sends Google's names to the stand-in
+    const to = require('net').connect(at, '127.0.0.1', () => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); to.write(head); to.pipe(socket).pipe(to); });
+    to.on('error', () => socket.destroy()); socket.on('error', () => to.destroy());
+  });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+  const profile = path.join(dir, 'zen'); fs.mkdirSync(profile);
+  const start = () => {
+    const o = new firefox.Options().setBinary(zen).addArguments('-headless', '-profile', profile);
+    o.setAcceptInsecureCerts(true);
+    for (const [k, v] of Object.entries({ 'xpinstall.signatures.required': false, 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
+      'network.stricttransportsecurity.preloadlist': false, 'security.cert_pinning.enforcement_level': 0 })) o.setPreference(k, v);
+    return new Builder().forBrowser('firefox').setFirefoxOptions(o).build();
+  };
+  let driver = await start();
+  console.log('browser', (await driver.getCapabilities()).get('browserVersion'), 'added', await driver.installAddon(path.resolve(extension), false));
+  await driver.quit(); driver = await start();
+  return {
+    open: async (url) => { await driver.switchTo().newWindow('tab'); await driver.get(url); },
+    run: (js) => driver.executeScript(`return (${js})()`),
+    closeTab: async () => { await driver.close(); await driver.switchTo().window((await driver.getAllWindowHandles())[0]); },
+    quit: () => driver.quit(),
+  };
+}
+
 (async () => {
   await new Promise((r) => google.listen(0, '127.0.0.1', r));
   const plain = await chromium.launch(), tv = await plain.newPage();
@@ -37,11 +77,7 @@ const post = (headers) => new Promise((ok, no) => http.request({ host: '127.0.0.
     }, [w, h, colour]), 'base64');
   }
   const at = google.address().port;
-  const chrome = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
-    channel: 'chromium', ignoreHTTPSErrors: true,
-    args: [`--disable-extensions-except=${path.resolve(extension)}`, `--load-extension=${path.resolve(extension)}`, '--ignore-certificate-errors',
-      `--host-resolver-rules=MAP photos.google.com 127.0.0.1:${at},MAP *.usercontent.google.com 127.0.0.1:${at}`],
-  });
+  const session = zen ? await startZen(at) : await startChrome(at);
   try {
     await tv.goto(`http://127.0.0.1:8080/${code}`); await tv.click('#begin');
     await tv.waitForFunction(() => document.getElementById('panel').className === 'off', null, { timeout: 20000 });
@@ -59,7 +95,8 @@ const post = (headers) => new Promise((ok, no) => http.request({ host: '127.0.0.
       console.log(`${what}: ${want}, ${Date.now() - from} ms`);
     };
     await expect('black', 'before anything is open');
-    const page = await chrome.newPage(); await page.goto('https://photos.google.com/');
+    await session.open('https://photos.google.com/');
+    const page = { evaluate: session.run, waitForTimeout: (ms) => tv.waitForTimeout(ms), close: session.closeTab };
     await page.waitForTimeout(2500); assert.equal(await seen(), 'black', 'the photo grid must not be sent');
     await page.evaluate(() => go('A')); await expect('A sharp', 'open a photo');
     await page.evaluate(() => go('B')); await expect('B sharp', 'next photo');
@@ -71,5 +108,5 @@ const post = (headers) => new Promise((ok, no) => http.request({ host: '127.0.0.
     await page.close(); await expect('black', 'close the tab');
     assert(!asked.some((a) => a.startsWith('REFUSED')), asked.join());
     console.log('PASS');
-  } finally { await chrome.close(); await plain.close(); google.close(); google.closeAllConnections(); }
+  } finally { await session.quit(); await plain.close(); google.close(); google.closeAllConnections(); }
 })().then(() => process.exit(0), (e) => { console.error('FAIL', e); process.exit(1); });

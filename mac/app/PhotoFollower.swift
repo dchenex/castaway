@@ -18,8 +18,8 @@ final class PhotoFollower: ObservableObject {
     init() {
         do {
             link = try PhotoLink(handle: { [weak self] message, number in await self?.receive(message, number) ?? "" },
-                                 failed: { [weak self] text in Task { @MainActor in self?.problem = "Could not listen for the Chrome extension (\(text)). Is the app open twice?" } })
-        } catch { problem = "Could not listen for the Chrome extension: \(error.localizedDescription)" }
+                                 failed: { [weak self] text in Task { @MainActor in self?.problem = "Could not listen for the browser extension (\(text)). Is the app open twice?" } })
+        } catch { problem = "Could not listen for the browser extension: \(error.localizedDescription)" }
     }
 
     func start() { isOn = true; clear() }
@@ -68,11 +68,22 @@ final class PhotoFollower: ObservableObject {
     }
 }
 
-/// Puts the extension where Chrome can load it.
-enum ChromeExtension {
+/// The browsers that can run the extension, and how it gets into them.
+enum BrowserExtension {
     static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Wi-Fi Screen Share Extension", isDirectory: true)
+    static var zen: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.zen-browser.zen") }
 
-    static func save() throws {
+    /// Opens the add-on file in Zen, which asks whether to add it.
+    static func addToZen() throws {
+        guard let zen, let file = Bundle.main.url(forResource: "photos", withExtension: "xpi") else { throw CocoaError(.fileNoSuchFile) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appendingPathComponent("photos.xpi")
+        try Data(contentsOf: file).write(to: copy)
+        NSWorkspace.shared.open([copy], withApplicationAt: zen, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Chrome loads its extension from a folder.
+    static func saveForChrome() throws {
         guard let inside = Bundle.main.url(forResource: "extension", withExtension: nil) else { throw CocoaError(.fileNoSuchFile) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for name in ["manifest.json", "background.js", "watch.js"] {
@@ -81,5 +92,5 @@ enum ChromeExtension {
     }
 
     /// Keeps a copy that was saved earlier in step with this version of the app.
-    static func refresh() { if FileManager.default.fileExists(atPath: folder.path) { try? save() } }
+    static func refresh() { if FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) { try? saveForChrome() } }
 }

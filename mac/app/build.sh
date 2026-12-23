@@ -12,7 +12,10 @@ done
 swiftc -O -swift-version 5 Tests/main.swift "$CORE"/Video/PhotoRenderer.swift "${SHARED[@]}" -o build/feed &
 for job in $(jobs -p); do wait "$job"; done
 lipo -create build/app-arm64 build/app-x86_64 -output "$APP/Contents/MacOS/WiFiScreenShare"
-cp Info.plist "$APP/Contents/"; cp "$CORE/StreamCore/tv.html" "$APP/Contents/Resources/"; cp -R ../extension "$APP/Contents/Resources/"
+cp Info.plist "$APP/Contents/"; cp "$CORE/StreamCore/tv.html" "$APP/Contents/Resources/"; mkdir "$APP/Contents/Resources/extension"
+cp ../extension/{manifest.json,background.js,watch.js} "$APP/Contents/Resources/extension/"
+mkdir build/firefox; cp ../extension/{background.js,watch.js} build/firefox/; cp ../extension/manifest-firefox.json build/firefox/manifest.json
+(cd build/firefox && zip -qX "../photos.xpi" manifest.json background.js watch.js); cp build/photos.xpi "$APP/Contents/Resources/"
 codesign --force -s - "$APP"; codesign --verify --deep --strict "$APP"
 ditto -c -k --keepParent "$APP" build/WiFiScreenShare.zip
 ls -lh build/WiFiScreenShare.zip

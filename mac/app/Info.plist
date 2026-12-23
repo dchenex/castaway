@@ -6,8 +6,8 @@
 	<key>CFBundleIdentifier</key><string>com.example.wifiscreenshare</string>
 	<key>CFBundleName</key><string>Wi-Fi Screen Share</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.7</string>
-	<key>CFBundleVersion</key><string>7</string>
+	<key>CFBundleShortVersionString</key><string>0.8</string>
+	<key>CFBundleVersion</key><string>8</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSLocalNetworkUsageDescription</key><string>Lets your TV open the sharing page.</string>

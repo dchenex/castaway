@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// Takes photos from the Chrome extension. Listens on this Mac only, and only to our own extension:
-/// browsers always say truthfully who is calling, so websites cannot send anything.
+/// Takes photos from the browser extension. Listens on this Mac only. Websites cannot send anything: browsers
+/// always say who is calling, and ask first before a website may use the X-Seq header, which is never granted.
 final class PhotoLink: @unchecked Sendable {
     static let port: UInt16 = 47811
     private static let caller = "chrome-extension://pleihpoamagchncdigngfdnaefdnbmml"
@@ -52,7 +52,7 @@ final class PhotoLink: @unchecked Sendable {
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         let request = lines[0].split(separator: " ")
-        guard request.count == 3, request[0] == "POST", headers["origin"] == caller, headers["host"] == "127.0.0.1:\(port)",
+        guard request.count == 3, request[0] == "POST", isExtension(headers["origin"]), headers["host"] == "127.0.0.1:\(port)",
               let length = Int(headers["content-length"] ?? "0"), (0...largest).contains(length),
               let number = Int(headers["x-seq"] ?? "") else { return .refuse }
         guard data.count - end.upperBound >= length else { return .more }
@@ -63,6 +63,11 @@ final class PhotoLink: @unchecked Sendable {
         case "/beat": return .message(.beat, number)
         default: return .refuse
         }
+    }
+
+    /// Chrome gives our extension a fixed name. Firefox and Zen make one up for each person, or say "null".
+    private static func isExtension(_ origin: String?) -> Bool {
+        origin == caller || origin == "null" || origin?.hasPrefix("moz-extension://") == true
     }
 
     private static func answer(_ connection: NWConnection, _ status: String, _ text: String) {

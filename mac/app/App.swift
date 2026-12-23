@@ -57,8 +57,12 @@ struct ContentView: View {
 
 struct FollowView: View {
     @ObservedObject var photos: PhotoFollower
-    @State private var saved = false
+    @State private var chrome = false
     @State private var trouble: String?
+
+    private func attempt(_ action: () throws -> Void) {
+        do { trouble = nil; try action() } catch { trouble = "That did not work: \(error.localizedDescription)" }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -70,21 +74,29 @@ struct FollowView: View {
                     if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
                 }
                 .aspectRatio(16 / 9, contentMode: .fit).frame(width: 240).clipShape(RoundedRectangle(cornerRadius: 6))
-            } else if saved {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("1. In Chrome, open chrome://extensions").textSelection(.enabled)
-                    Text("2. Turn on Developer mode, at the top right.")
-                    Text("3. Drag the folder that just opened in Finder onto that page.")
-                    Text("4. Open or reload photos.google.com.")
-                }
             } else {
-                Text("Open photos.google.com in Chrome. The first time, add the extension:").fixedSize(horizontal: false, vertical: true)
-                Button("Add the Chrome extension…") {
-                    do {
-                        try ChromeExtension.save()
-                        NSWorkspace.shared.activateFileViewerSelecting([ChromeExtension.folder])
-                        saved = true
-                    } catch { trouble = "Could not save the extension: \(error.localizedDescription)" }
+                Text("Open photos.google.com in your browser. The first time, add the extension:").fixedSize(horizontal: false, vertical: true)
+                if BrowserExtension.zen != nil && !chrome {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("1. In Zen, open about:config and search for:")
+                        Text("xpinstall.signatures.required").font(.body.monospaced()).textSelection(.enabled).padding(.leading, 16)
+                        Text("2. Double-click it so that it says false.")
+                        Text("3. Click the button below, and choose Add in Zen.")
+                    }
+                    HStack {
+                        Button("Add to Zen…") { attempt(BrowserExtension.addToZen) }
+                        Button("Use Chrome instead") { chrome = true }.buttonStyle(.link)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("1. In Chrome, open chrome://extensions").textSelection(.enabled)
+                        Text("2. Turn on Developer mode, at the top right.")
+                        Text("3. Click the button below, and drag the folder it shows onto that page.")
+                        Text("4. Reload photos.google.com.")
+                    }
+                    Button("Show the extension folder…") {
+                        attempt { try BrowserExtension.saveForChrome(); NSWorkspace.shared.activateFileViewerSelecting([BrowserExtension.folder]) }
+                    }
                 }
                 if let trouble { Text(trouble).foregroundStyle(.red) }
             }
