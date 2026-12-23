@@ -54,6 +54,7 @@ final class Updater: ObservableObject {
     }
 
     func askForKey() { state = .needsKey }
+    func skipKey() { if state == .needsKey { state = .idle } }
 
     func install(_ release: Release) async {
         guard !isBusy else { return }
@@ -225,19 +226,28 @@ struct UpdateView: View {
                 Text(why).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 Button("Change the update key…") { updater.askForKey() }.buttonStyle(.link)
             }
-            if updater.state == .needsKey {
-                Text("Your GitHub repository is private, so the app needs a key to read it. You do this once.").fixedSize(horizontal: false, vertical: true)
-                Text("1. Click Get a key. Under Repository access, choose Only select repositories, then castaway.").fixedSize(horizontal: false, vertical: true)
-                Text("2. Click Generate token, copy it, and paste it here.")
-                HStack {
-                    Button("Get a key") { NSWorkspace.shared.open(Updater.newKeyPage) }
-                    SecureField("Paste the key", text: $key).textFieldStyle(.roundedBorder).onSubmit(save)
-                    Button("Save", action: save).disabled(key.isEmpty)
-                }
-            }
-        }.font(.callout)
+        }
+        .font(.callout)
+        .sheet(isPresented: Binding { updater.state == .needsKey } set: { if !$0 { updater.skipKey() } }) { keySheet }
     }
 
+    private var keySheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Let the app get its updates").font(.headline)
+            Text("Your GitHub repository is private, so the app needs a key to read it. You do this once a year.").fixedSize(horizontal: false, vertical: true)
+            Text("1. Click Get a key. Under Repository access, choose Only select repositories, then castaway.").fixedSize(horizontal: false, vertical: true)
+            Text("2. Click Generate token at the bottom, copy the key, and paste it here.").fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Get a key") { NSWorkspace.shared.open(Updater.newKeyPage) }
+                SecureField("Paste the key", text: $key).textFieldStyle(.roundedBorder).onSubmit(save)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { updater.skipKey() }
+                Button("Save", action: save).keyboardShortcut(.defaultAction).disabled(key.isEmpty)
+            }
+        }.padding(20).frame(width: 400)
+    }
     private var checkButton: some View { Button("Check for updates") { Task { await updater.check() } } }
     private func save() { let typed = key; key = ""; Task { await updater.use(key: typed) } }
 }
