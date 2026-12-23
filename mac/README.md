@@ -7,7 +7,7 @@ installed on the TV, and the stream never leaves your network.
 
 Needs macOS 14 or newer and no particular browser on the Mac.
 
-1. Download **WiFiScreenShare.zip** from the [latest release](https://github.com/dchenex/wifi-screen-share/releases/latest),
+1. Download **WiFiScreenShare.zip** from the [latest release](https://github.com/dchenex/castaway/releases/latest),
    unzip it, move the app to Applications and open it. macOS blocks it the first time because it is not signed with a paid Apple
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
 2. On an LG TV, click **Send to TV** and choose Allow on the TV the first time (it may call the
@@ -37,7 +37,7 @@ repository. It is kept in a file on your Mac that only your account can read, an
 If the app says the add-on in Zen is out of date, click **Update it** next to that message.
 
 Every push to `main` that passes the Mac tests becomes a
-[release](https://github.com/dchenex/wifi-screen-share/releases). Raise
+[release](https://github.com/dchenex/castaway/releases). Raise
 `CFBundleShortVersionString` in `app/Info.plist` for a new version name, and `version` in both
 extension manifests when the extension changes. The build number counts up by itself.
 

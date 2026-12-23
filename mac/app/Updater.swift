@@ -16,7 +16,8 @@ final class Updater: ObservableObject {
     let version: String, build: Int
 
     nonisolated static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "this app"
-    static let repository = "dchenex/wifi-screen-share"
+    /// GitHub's permanent number for dchenex/castaway, which stays the same if the repository is renamed.
+    static let repository = 1509269446
     static let newKeyPage = URL(string: "https://github.com/settings/personal-access-tokens/new?name=Mac%20app%20updates&description=Lets%20the%20Mac%20app%20download%20its%20own%20updates.&target_name=dchenex&expires_in=366&contents=read")!
 
     private init() {
@@ -48,7 +49,7 @@ final class Updater: ObservableObject {
             try Self.save(key)
             state = .idle
             await check()
-        } catch Problem.noAccess { state = .failed("GitHub did not accept that key for \(Self.repository). Check that you chose that repository.") }
+        } catch Problem.noAccess { state = .failed("GitHub did not accept that key. Check that you chose the castaway repository.") }
         catch { state = .failed(error.localizedDescription) }
     }
 
@@ -105,7 +106,7 @@ final class Updater: ObservableObject {
             struct Asset: Decodable { let name: String, url: URL, digest: String? }
             let tag_name: String, name: String?, assets: [Asset]
         }
-        let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+        let url = URL(string: "https://api.github.com/repositories/\(repository)/releases/latest")!
         let (data, response) = try await URLSession.shared.data(for: request(url, key: key, accept: "application/vnd.github+json"))
         try verify(response)
         let answer = try JSONDecoder().decode(Answer.self, from: data)
@@ -226,7 +227,7 @@ struct UpdateView: View {
             }
             if updater.state == .needsKey {
                 Text("Your GitHub repository is private, so the app needs a key to read it. You do this once.").fixedSize(horizontal: false, vertical: true)
-                Text("1. Click Get a key. Under Repository access, choose Only select repositories, then wifi-screen-share.").fixedSize(horizontal: false, vertical: true)
+                Text("1. Click Get a key. Under Repository access, choose Only select repositories, then castaway.").fixedSize(horizontal: false, vertical: true)
                 Text("2. Click Generate token, copy it, and paste it here.")
                 HStack {
                     Button("Get a key") { NSWorkspace.shared.open(Updater.newKeyPage) }
