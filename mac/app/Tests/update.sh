@@ -25,7 +25,7 @@ mkdir -p "$(dirname "$KEY")"; (umask 077; printf %s "$GH_TOKEN" > "$KEY")
 for i in $(seq 60); do kill -0 $OLD 2>/dev/null || break; sleep 1; done
 cat "$DIR/log"
 test "$(build)" = "${NEWEST##*-}"; echo "build 1 became $(build)"
-codesign --verify --deep --strict -R="=$RULE" "$APP"; echo "it still meets the rule macOS ties permissions to"
+codesign --verify --deep --strict -R="$RULE" "$APP"; echo "it still meets the rule macOS ties permissions to"
 codesign -d -r- "$APP" 2>&1 | grep designated
 xattr -p com.apple.quarantine "$APP" 2>/dev/null && { echo "macOS would block it"; exit 1; }
 for i in $(seq 30); do pgrep -f "$APP" >/dev/null && curl -sf localhost:8080/4821 | grep -q "Press OK to start" && { echo "the new version opened by itself"; exit 0; }; sleep 1; done
