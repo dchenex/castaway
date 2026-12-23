@@ -9,5 +9,5 @@ jobs:
       - run: |
           sw_vers; ifconfig | grep -E "^[a-z]|inet "
           cd mac/app; swiftc -swift-version 5 TVs.swift Tests/tvs/main.swift -o /tmp/tvs
-          npm i --no-save ws playwright >/dev/null 2>&1; npx playwright install chromium >/dev/null 2>&1; ./build.sh >/dev/null 2>&1; defaults write com.example.wifiscreenshare code 4821; open "build/Wi-Fi Screen Share.app"; sleep 4; node Tests/lg.js /tmp/tvs 4821 2>&1 | head -60
+          npm i --no-save ws playwright >/dev/null 2>&1; npx playwright install chromium >/dev/null 2>&1; ./build.sh >/dev/null 2>&1; defaults write com.example.wifiscreenshare code 4821; open "build/Castaway.app"; sleep 4; sudo env "PATH=$PATH" "HOME=$HOME" node Tests/lg.js /tmp/tvs 4821 2>&1 | head -60
           echo done

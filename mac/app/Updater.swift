@@ -15,8 +15,9 @@ final class Updater: ObservableObject {
     @Published private(set) var state = State.idle
     let version: String, build: Int
 
+    nonisolated static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "this app"
     static let repository = "dchenex/wifi-screen-share"
-    static let newKeyPage = URL(string: "https://github.com/settings/personal-access-tokens/new?name=Wi-Fi%20Screen%20Share%20updates&description=Lets%20the%20Mac%20app%20download%20its%20own%20updates.&target_name=dchenex&expires_in=366&contents=read")!
+    static let newKeyPage = URL(string: "https://github.com/settings/personal-access-tokens/new?name=Mac%20app%20updates&description=Lets%20the%20Mac%20app%20download%20its%20own%20updates.&target_name=dchenex&expires_in=366&contents=read")!
 
     private init() {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -81,7 +82,7 @@ final class Updater: ObservableObject {
             case .noAccess: "GitHub refused the update key."
             case .github(let code): "GitHub answered with error \(code). Try again later."
             case .badDownload(let why): "The download was not usable (\(why)). Nothing was changed."
-            case .blocked(let why): "macOS did not let the app replace itself (\(why)). In System Settings > Privacy & Security > App Management, turn on Wi-Fi Screen Share, then try again."
+            case .blocked(let why): "macOS did not let the app replace itself (\(why)). In System Settings > Privacy & Security > App Management, turn on \(Updater.appName), then try again."
             }
         }
     }
@@ -154,16 +155,16 @@ final class Updater: ObservableObject {
     }
 
     /// Where the app belongs. macOS runs a fresh download from a hidden read-only copy, so that one moves to Applications.
-    private static func home() -> URL {
+    private static func home(for app: URL) -> URL {
         let here = Bundle.main.bundleURL, files = FileManager.default
         if !here.path.contains("/AppTranslocation/"), files.isWritableFile(atPath: here.deletingLastPathComponent().path) { return here }
         let everyone = URL(fileURLWithPath: "/Applications", isDirectory: true)
         let folder = files.isWritableFile(atPath: everyone.path) ? everyone : files.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
-        return folder.appendingPathComponent("Wi-Fi Screen Share.app", isDirectory: true)
+        return folder.appendingPathComponent(app.lastPathComponent, isDirectory: true)
     }
 
     private static func swapIn(_ app: URL) throws -> URL {
-        let home = home(), files = FileManager.default
+        let home = home(for: app), files = FileManager.default
         do {
             try files.createDirectory(at: home.deletingLastPathComponent(), withIntermediateDirectories: true)
             if files.fileExists(atPath: home.path) { _ = try files.replaceItemAt(home, withItemAt: app) } // puts the old one back if it fails
@@ -186,7 +187,7 @@ final class Updater: ObservableObject {
     // A file only this user can read. The keychain would ask for the Mac's password again after every
     // update, because the app is not signed with a paid Apple account.
     private static var keyFile: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Wi-Fi Screen Share", isDirectory: true).appendingPathComponent("github-key")
+        URL.applicationSupportDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.example.wifiscreenshare", isDirectory: true).appendingPathComponent("github-key")
     }
     private static var key: String? {
         (try? String(contentsOf: keyFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)

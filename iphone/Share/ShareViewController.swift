@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// What opens when "Screen to TV" is picked in another app's share sheet, such as Google Photos.
+/// What opens when "Castaway" is picked in another app's share sheet, such as Google Photos.
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
     private let label = UILabel(), spinner = UIActivityIndicatorView(style: .large)
@@ -36,7 +36,7 @@ final class ShareViewController: UIViewController {
             }
             guard saved > 0 else { return finish("No photos came through. Try sharing them again.") }
             try SharedPhotos.send(batch)
-            finish("\(saved == 1 ? "1 photo is" : "\(saved) photos are") ready.\nOpen the Screen to TV app to show \(saved == 1 ? "it" : "them").")
+            finish("\(saved == 1 ? "1 photo is" : "\(saved) photos are") ready.\nOpen the Castaway app to show \(saved == 1 ? "it" : "them").")
             openApp()
         } catch { finish("Could not save the photos: \(error.localizedDescription)") }
     }

@@ -1,4 +1,4 @@
-# Wi-Fi Screen Share
+# Castaway
 
 Shows your computer's screen, with sound, on a TV on the same Wi-Fi. Nothing is
 installed on the TV, and the stream never leaves your network.
