@@ -16,7 +16,7 @@ const assert = require('assert');
       await tv.waitForTimeout(200);
       seen.add(await tv.evaluate(() => {
         const v = document.getElementById('video'), c = document.createElement('canvas'); c.width = c.height = 40;
-        const g = c.getContext('2d'); g.drawImage(v, 0, 0, 40, 40);
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, 40, 40);
         const red = (x, y) => { const d = g.getImageData(x, y, 1, 1).data; return d[0] > 180 && d[2] < 80; };
         const corner = [['top-left', 4, 4], ['top-right', 35, 4], ['bottom-left', 4, 35], ['bottom-right', 35, 35]].filter((k) => red(k[1], k[2])).map((k) => k[0]).join('+');
         return (v.videoWidth > v.videoHeight ? 'wide ' : 'tall ') + corner + ` ${v.videoWidth}x${v.videoHeight}`;

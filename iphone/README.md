@@ -3,9 +3,8 @@
 Streams your iPhone's screen and app sound to a TV's web browser over Wi-Fi.
 No AirPlay, no computer while streaming, and nothing to install on the TV.
 
-**Status:** first version. The streaming code and TV page are tested against a
-simulated TV. The parts that need Apple's tools (screen capture, rotation, video
-compression, the app's screen) compile with Xcode but have not been run on an iPhone yet.
+**Status:** first version. Scaling, rotation, compression, sound and streaming are tested
+on a Mac against a simulated TV. Recording a real iPhone's screen has not been tried yet.
 
 ## Put it on your iPhone (once)
 
@@ -28,8 +27,7 @@ The simulator cannot broadcast the screen, so use a real device.
    (like `http://192.168.1.20:8080/4821`), and press OK.
 3. Switch to whatever you want to show. To stop, tap the red recording indicator.
 
-Protected video, such as Netflix, usually appears black. If landscape apps appear upside
-down on the TV, swap `CW90` and `CCW90` in `Broadcast/VideoPipeline.swift`.
+Protected video, such as Netflix, usually appears black.
 
 ## How it is organised
 
