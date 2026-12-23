@@ -1,0 +1,35 @@
+{
+  "manifest_version": 2,
+  "name": "Wi-Fi Screen Share: photos",
+  "version": "0.8",
+  "description": "Shows the photo you have open in Google Photos on your TV, through the Wi-Fi Screen Share app on this Mac.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "photos@wifi-screen-share",
+      "strict_min_version": "128.0"
+    }
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://photos.google.com/*"
+      ],
+      "js": [
+        "watch.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "storage",
+    "https://photos.google.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.usercontent.google.com/*",
+    "http://127.0.0.1/*"
+  ]
+}

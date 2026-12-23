@@ -1,5 +1,6 @@
 // Runs inside Google Photos. Notices which photo is open on its own, and says so.
 (() => {
+  const api = globalThis.browser ?? chrome;
   let current = null, seq = 0, lastBeat = 0;
 
   // Google Photos gives an opened photo its own address, such as /photo/… or /album/…/photo/…
@@ -24,7 +25,7 @@
   const identity = (src) => src.split('?')[0].replace(/=[^=/]*$/, '');
 
   function tell(message) {
-    try { return chrome.runtime.sendMessage(message).catch(() => null); }
+    try { return api.runtime.sendMessage(message).catch(() => null); }
     catch { clearInterval(timer); return Promise.resolve(null); } // the extension was updated; this copy is done
   }
 
@@ -41,6 +42,12 @@
       });
     }
   }
+  // Firefox and Zen keep a separate sign-in for each container tab, so there the photo is fetched from this tab.
+  if (api.runtime.getManifest().manifest_version === 2) {
+    api.runtime.onMessage.addListener((message) => message.type === 'get'
+      ? fetch(message.src, { credentials: 'include' }).then((r) => { if (!r.ok) throw new Error(`photo: ${r.status}`); return r.blob(); }) : undefined);
+  }
+
   const timer = setInterval(look, 200);
   document.addEventListener('visibilitychange', look);
   addEventListener('pagehide', () => { if (current) tell({ type: 'clear', seq: Date.now() }); current = null; });
