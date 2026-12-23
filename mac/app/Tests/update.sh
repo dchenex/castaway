@@ -28,5 +28,5 @@ test "$(build)" = "${NEWEST##*-}"; echo "build 1 became $(build)"
 codesign --verify --deep --strict -R="$RULE" "$APP"; echo "it still meets the rule macOS ties permissions to"
 codesign -d -r- "$APP" 2>&1 | grep designated
 xattr -p com.apple.quarantine "$APP" 2>/dev/null && { echo "macOS would block it"; exit 1; }
-for i in $(seq 30); do pgrep -f "$APP" >/dev/null && curl -sf localhost:8080/4821 | grep -q "Press OK to start" && { echo "the new version opened by itself"; exit 0; }; sleep 1; done
+for i in $(seq 30); do pgrep -f "$APP" >/dev/null && curl -sf localhost:8080/4821 | grep -q "Press OK for full screen" && { echo "the new version opened by itself"; exit 0; }; sleep 1; done
 echo "the new version did not open"; exit 1
