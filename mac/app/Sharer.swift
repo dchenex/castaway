@@ -9,21 +9,16 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var status = "Starting…"
     @Published private(set) var needsPermission = false
 
-    @Published private(set) var showingPhotos = false
-    let photos = PhotoShow()
-
-    /// The client file from Google Cloud, once it has been added.
-    @Published private(set) var googleClient = UserDefaults.standard.data(forKey: "googleClient").flatMap { try? JSONDecoder().decode(GoogleClient.self, from: $0) }
-    @Published private(set) var googleTask: Task<Void, Never>?
-    private var google: GooglePhotos?
+    @Published private(set) var isFollowing = false
+    let photos = PhotoFollower()
 
     /// Pictures first, or motion first. Changing it takes effect at once.
     @Published var sharpest = UserDefaults.standard.object(forKey: "sharpest") as? Bool ?? true {
         didSet {
             guard sharpest != oldValue else { return }
             UserDefaults.standard.set(sharpest, forKey: "sharpest")
-            if !showingPhotos { feed?.video.setQuality(quality) }
-            if isSharing, !showingPhotos, let filter { Task { await share(filter) } }
+            if !isFollowing { feed?.video.setQuality(quality) }
+            if isSharing, !isFollowing, let filter { Task { await share(filter) } }
         }
     }
     private var quality: VideoPipeline.Quality { sharpest ? .sharp : .smooth }
@@ -49,7 +44,8 @@ final class Sharer: NSObject, ObservableObject {
         } catch {
             problem = "Could not start sharing on this network: \(error)"
         }
-        GooglePhotos.emptyFolder() // in case the last run ended badly
+        UserDefaults.standard.removeObject(forKey: "googleClient") // left by version 0.6
+        ChromeExtension.refresh()
         photos.show = { [weak self] picture in
             self?.feed?.video.capture(picture, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }
@@ -59,69 +55,39 @@ final class Sharer: NSObject, ObservableObject {
         picker.defaultConfiguration = options
         picker.add(self)
         picker.isActive = true
-        refresh()
+        follow()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor in self?.photos.check(); self?.refresh() }
         }
     }
 
     func choose() { problem = nil; needsPermission = false; SCContentSharingPicker.shared.present() }
 
-    func stop(keepGoogle: Bool = false) {
-        if !keepGoogle, let google { Task { await google.finish() } } // deletes the temporary copies
+    func stop() {
         let old = stream
         stream = nil
         feed?.pause()
-        photos.clear(); showingPhotos = false
+        photos.stop(); isFollowing = false
         setSharing(false)
         if let old { Task { try? await old.stopCapture() } }
     }
 
-    /// Remembers the client file. Returns false if it is not one.
-    func addGoogleClient(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf: url), let client = GoogleClient(json: data) else { return false }
-        googleClient = client; google = nil
-        UserDefaults.standard.set(try? JSONEncoder().encode(client), forKey: "googleClient")
-        return true
-    }
-
-    func pickFromGoogle() {
-        guard let googleClient, googleTask == nil else { return }
-        stop(keepGoogle: true) // pick() clears the last selection itself
-        let google = self.google ?? GooglePhotos(client: googleClient) { url in Task { @MainActor in NSWorkspace.shared.open(url) } }
-        self.google = google
-        problem = nil
-        googleTask = Task {
-            defer { googleTask = nil; refresh() }
-            do {
-                let ids = try await google.pick()
-                if ids.isEmpty { problem = "No photos were picked." }
-                showPhotos(ids.map { .google(google, $0) }, keepGoogle: true)
-            } catch is CancellationError {
-            } catch let error as URLError where error.code == .cancelled {
-            } catch { problem = error.localizedDescription }
-        }
-        refresh()
-    }
-
-    func cancelGoogle() { googleTask?.cancel() }
-
-    func showPhotos(_ sources: [PhotoShow.Source], keepGoogle: Bool = false) {
-        guard !sources.isEmpty, let feed else { return }
-        stop(keepGoogle: keepGoogle)
+    /// Sends only the photo that is open in the browser. Nothing else on the Mac reaches the TV.
+    func follow() {
+        guard let feed, !isFollowing else { return }
+        stop()
         problem = nil; needsPermission = false
         feed.video.setQuality(.sharp)
         feed.resume()
-        showingPhotos = true
-        photos.start(sources)
-        setSharing(true)
+        isFollowing = true
+        photos.start()
+        refresh()
     }
 
     private func share(_ filter: SCContentFilter) async {
         guard let feed else { return }
         self.filter = filter
-        if let google { await google.finish() }
-        if showingPhotos { photos.clear(); showingPhotos = false; feed.pause() }
+        if isFollowing { photos.stop(); isFollowing = false; feed.pause() }
         if let old = stream { stream = nil; try? await old.stopCapture() }
         feed.video.setQuality(quality)
         let size = filter.contentRect.size, pixels = CGFloat(filter.pointPixelScale)
@@ -170,12 +136,15 @@ final class Sharer: NSObject, ObservableObject {
 
     private func setSharing(_ on: Bool) {
         isSharing = on
+        refresh()
+    }
+
+    private func keepAwake(_ on: Bool) {
         if on, awake == nil {
             awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Sharing the screen")
         } else if !on, let token = awake {
             ProcessInfo.processInfo.endActivity(token); awake = nil
         }
-        refresh()
     }
 
     private func refresh() {
@@ -183,11 +152,15 @@ final class Sharer: NSObject, ObservableObject {
         if now != addresses { addresses = now }
         let tvs = feed?.server.viewerCount ?? 0
         let text: String
-        if googleTask != nil { text = "Sign in and pick photos in your browser, then press Done there…" }
-        else if let problem { text = problem }
+        if let problem = problem ?? photos.problem { text = problem }
+        else if isFollowing {
+            text = tvs == 0 ? "Waiting for a TV to open the address…"
+                : photos.photo != nil ? "Showing this photo on \(tvs) TV\(tvs == 1 ? "" : "s")." : "Your TV is black until you open a photo in Google Photos."
+        }
         else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
         else { text = tvs == 0 ? "Not sharing." : "Your TV is connected. Choose what to show." }
         if text != status { status = text }
+        keepAwake(isSharing || photos.photo != nil)
     }
 }
 

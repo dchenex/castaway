@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Wi-Fi Screen Share: photos",
+  "version": "0.7",
+  "description": "Shows the photo you have open in Google Photos on your TV, through the Wi-Fi Screen Share app on this Mac.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtRhD5inDkUjk4V0paihgBe3oR47feIoLs0rnhXezEJZ3iBu441p9xgDvK8tAZ1BK4yPfRVaUB+Ncxz8obZh9OLxBuK7yux1hIYVhlhP6Tw01XIuYpGyARmAIp6rShtO/T2qtTF709XeCtFvVfEJ5VG5NnS1xn5hJJ9e54jZGBcpoCPKTqdlF+PS+p4UAdkl89YLtHVKOMjN7srjT8L83eoijGZ4xZify6aU/nIMIAq7PQz9rEIkbso6Px0TINsSp3UUJBCjyjvLc3HW5zLY6QMAH8FTsYFH4yhgqSsLAx76jl2Dy2uPWB+0O6z3Mck+6A6lkaDUYqNqHeOXlAfnLrwIDAQAB",
+  "minimum_chrome_version": "120",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://photos.google.com/*"
+      ],
+      "js": [
+        "watch.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "host_permissions": [
+    "https://photos.google.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.usercontent.google.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "permissions": [
+    "storage"
+  ]
+}

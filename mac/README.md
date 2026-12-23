@@ -11,15 +11,14 @@ Needs macOS 14 or newer and no particular browser on the Mac.
    and open it. macOS blocks it the first time because it is not signed with a paid Apple
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
 2. Open the address it shows, code included, in the TV's web browser and press OK.
-3. Click **Screen or window** and pick what to show, with sound. Or click **Photos** to
-   send pictures at up to 4K, whatever your Mac's screen size. While you browse, a
-   strip of thumbnails runs along the bottom. Press Space to fill the TV with one photo.
-   Move with the arrow keys, or turn on the slideshow.
+3. To show photos, leave **Photos I open** on and click **Add the Chrome extension** once.
+   Then use your Mac as normal: when you open a photo in Google Photos, the TV shows it at
+   up to 4K. When you leave the photo, the TV goes black. Nothing else is sent.
+4. To show everything instead, click **Screen or window**. Sound is included.
 
-**Google Photos:** choose **Photos > From Google Photos**. The first time, the app walks you
-through making a free sign-in client in Google Cloud. After that you pick photos on
-Google's own page, and the app can read only those. It fetches copies sized for a 4K
-screen into a temporary folder, which it empties when the show ends or the app quits.
+The extension works in Chrome and browsers built on it, such as Edge and Brave. It uses the
+Google sign-in you already have there and hands photos only to the app on this Mac, which
+keeps them in memory.
 
 If macOS asks about screen recording or incoming connections, allow both.
 

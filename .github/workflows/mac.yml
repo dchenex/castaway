@@ -25,11 +25,8 @@ jobs:
           grep -q "Press OK to start" page.html && echo "app serves the TV page"
           test "$(curl -s -o /dev/null -w '%{http_code}' 'localhost:8080/stream?code=0000')" = 403 && echo "wrong code refused"
           screencapture -x window.png && sips -Z 1100 -s format jpeg -s formatOptions 45 window.png --out small.jpg >/dev/null && echo "SHOT $(base64 -i small.jpg | tr -d '\n')" || true
-          pkill -x WiFiScreenShare
       - uses: actions/upload-artifact@v4
         with: { name: screenshot, path: window.png, if-no-files-found: ignore }
-      - name: Pick photos from a stand-in for Google
-        run: node mac/app/Tests/google.js mac/app/build/google
       - name: Stream a drawn screen to a simulated TV
         if: ${{ !cancelled() }}
         run: |
@@ -37,8 +34,10 @@ jobs:
           node mac/app/Tests/tv.js mac/app/build/feed iphone/StreamCore/tv.html
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html photo
-          node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html strip
           node mac/app/Tests/tv.js mac/app/build/feed iphone/StreamCore/tv.html webkit
+      - name: Open photos in Chrome and watch them on a simulated TV
+        if: ${{ !cancelled() }}
+        run: node mac/app/Tests/follow.js mac/extension 4821
   browser-version:
     runs-on: ubuntu-latest
     timeout-minutes: 10

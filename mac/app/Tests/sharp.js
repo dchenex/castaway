@@ -20,21 +20,11 @@ const assert = require('assert');
       c.width = 40; c.height = 40; g.drawImage(v, 0, 0, 40, 40);
       const red = [['top-left', 3, 3], ['top-right', 36, 3], ['bottom-left', 3, 36], ['bottom-right', 36, 36]].filter((k) => { const p = g.getImageData(k[1], k[2], 1, 1).data; return p[0] > 180 && p[2] < 80; }).map((k) => k[0]).join();
       const q = v.getVideoPlaybackQuality();
-      // frame top edge, inside the current thumbnail, the one not loaded, far left
-      c.width = c.height = 1;
-      const strip = [[1920, 1892], [1800, 2100], [2224, 2010], [200, 2010]].map(([x, y]) => { g.drawImage(v, x, y, 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); });
-      return { red, strip, size: `${v.videoWidth}x${v.videoHeight}`, contrast: Math.round(sum / 99), frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, stats: window.stats };
+      return { red, size: `${v.videoWidth}x${v.videoHeight}`, contrast: Math.round(sum / 99), frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, stats: window.stats };
     }, mode === 'photo' ? [1800, 850] : [1700, 1300]);
     await tv.close(); return seen;
   };
   try {
-    if (mode === 'strip') { // the photo sits above a row of thumbnails, with a white frame around the current one
-      const seen = await watch(); console.log('strip', seen.size, seen.strip);
-      const [frame, thumb, empty, beside] = seen.strip;
-      assert(Math.min(...frame) > 220, 'white frame'); assert(thumb[2] > 120 && thumb[0] < 90, 'blue thumbnail');
-      assert(Math.max(...empty) < 70 && Math.max(...empty) > 20, 'grey while loading'); assert(Math.max(...beside) < 15, 'black elsewhere');
-      return console.log('PASS');
-    }
     if (mode === 'photo') { // the camera file lies on its side; the red corner must end up top right
       const seen = await watch(); console.log('photo', seen);
       assert.equal(seen.size, '3840x2160'); assert(seen.contrast > 150, 'one-pixel lines must survive'); assert.equal(seen.red, 'top-right');
