@@ -36,6 +36,7 @@ jobs:
           node mac/app/Tests/tv.js mac/app/build/feed iphone/StreamCore/tv.html
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html
           node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html photo
+          node mac/app/Tests/sharp.js mac/app/build/feed iphone/StreamCore/tv.html strip
   browser-version:
     runs-on: ubuntu-latest
     timeout-minutes: 10

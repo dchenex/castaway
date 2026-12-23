@@ -4,7 +4,7 @@ import AVFoundation
 import ImageIO
 
 let server = StreamServer(page: try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), code: "4821", maxBacklog: 16_000_000)
-let photoTest = CommandLine.arguments.last == "photo" // a portrait-stored camera file that must be turned
+let photoTest = ["photo", "strip"].contains(CommandLine.arguments.last!) // a portrait-stored camera file that must be turned
 let sharp = CommandLine.arguments.count > 2 // a Mac screen at full size instead of a turning phone
 let video = VideoPipeline(server: server, quality: sharp ? .sharp : .phone)
 server.onNeedsKeyFrame = { video.requestKeyFrame() }
@@ -61,7 +61,12 @@ if photoTest {
     precondition(CGImageDestinationFinalize(writer))
     CVPixelBufferUnlockBaseAddress(raw, [])
     let started = Date()
-    phone = PhotoRenderer.render(CGImageSourceCreateWithData(file, nil)!)!.picture
+    var strip: Strip?
+    if CommandLine.arguments.last == "strip" { // the middle one of three is this photo's own thumbnail; the last has not loaded
+        let small = PhotoRenderer.loadThumbnail(CGImageSourceCreateWithData(file, nil)!)!
+        strip = Strip(thumbnails: [small, small, nil], current: 1)
+    }
+    phone = PhotoRenderer.compose(PhotoRenderer.load(CGImageSourceCreateWithData(file, nil)!)!, strip: strip)!.buffer
     // Reports what each stage holds, so a blank picture can be traced.
     CVPixelBufferLockBaseAddress(phone, .readOnly)
     let out = CVPixelBufferGetBaseAddress(phone)!.assumingMemoryBound(to: UInt32.self), outRow = CVPixelBufferGetBytesPerRow(phone) / 4

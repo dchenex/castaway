@@ -88,13 +88,15 @@ actor GooglePhotos {
         return order
     }
 
-    /// A copy that fits a 4K screen: a few megabytes instead of the whole original.
-    func photo(_ id: String) async throws -> Data {
-        let name = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+    enum Size: String, Sendable { case tv = "=w3840-h2160", thumbnail = "=w400-h400" }
+
+    /// A copy that fits a 4K screen, a few megabytes instead of the whole original, or a small one.
+    func photo(_ id: String, size: Size = .tv) async throws -> Data {
+        let name = SHA256.hash(data: Data((id + size.rawValue).utf8)).map { String(format: "%02x", $0) }.joined()
         let file = Self.folder.appendingPathComponent(name)
         if let saved = try? Data(contentsOf: file) { return saved }
         for attempt in 0..<2 {
-            guard let link = links[id], let url = URL(string: link + "=w3840-h2160") else { break }
+            guard let link = links[id], let url = URL(string: link + size.rawValue) else { break }
             var request = URLRequest(url: url)
             request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
             let (data, response) = try await web.data(for: request)

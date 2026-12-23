@@ -12,8 +12,9 @@ Needs macOS 14 or newer and no particular browser on the Mac.
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
 2. Open the address it shows, code included, in the TV's web browser and press OK.
 3. Click **Screen or window** and pick what to show, with sound. Or click **Photos** to
-   send pictures at up to 4K, whatever your Mac's screen size. Move with the arrow keys or
-   turn on the slideshow.
+   send pictures at up to 4K, whatever your Mac's screen size. While you browse, a
+   strip of thumbnails runs along the bottom. Press Space to fill the TV with one photo.
+   Move with the arrow keys, or turn on the slideshow.
 
 **Google Photos:** choose **Photos > From Google Photos**. The first time, the app walks you
 through making a free sign-in client in Google Cloud. After that you pick photos on

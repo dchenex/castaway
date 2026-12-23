@@ -26,6 +26,7 @@ const server = http.createServer((q, r) => {
         if (!p.get('pageToken')) { listed++; return json({ mediaItems: [item('p1'), item('v1', 'VIDEO'), item('p2', 'PHOTO', `${base}/img/${listed > 1 ? 'p2' : 'old'}`)], nextPageToken: 'n+2' }); }
         assert.equal(p.get('pageToken'), 'n+2'); return json({ mediaItems: [item('p3')] });
       }
+      if (u.pathname === '/img/p1=w400-h400') return r.end('small p1');
       const m = u.pathname.match(/^\/img\/(p\d)=w3840-h2160$/);
       if (m && !served[m[1]]) { served[m[1]] = 1; return r.end(`bytes of ${m[1]}`); }
       r.writeHead(403).end();

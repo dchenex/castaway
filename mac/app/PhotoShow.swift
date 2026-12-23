@@ -7,71 +7,128 @@ import UniformTypeIdentifiers
 /// The photos picked for the TV, and which one is showing.
 @MainActor
 final class PhotoShow: ObservableObject {
-    enum Source: Sendable { case file(URL), library(PhotosPickerItem), google(GooglePhotos, String) }
+    enum Source: Sendable {
+        case file(URL), library(PhotosPickerItem), google(GooglePhotos, String)
 
-    @Published private(set) var preview: CGImage?
+        func read(thumbnail: Bool) async -> CGImageSource? {
+            let data: Data?
+            switch self {
+            case .file(let url): return CGImageSourceCreateWithURL(url as CFURL, nil)
+            case .library(let item): data = try? await item.loadTransferable(type: Data.self)
+            case .google(let google, let id): data = try? await google.photo(id, size: thumbnail ? .thumbnail : .tv)
+            }
+            return data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+        }
+    }
+
+    @Published private(set) var photo: Picture?
     @Published private(set) var message: String?
     @Published private(set) var index = 0
     @Published private(set) var count = 0
-    @Published var secondsPerPhoto = 0 { didSet { restartTimer() } }
+    @Published private(set) var thumbnails: [Int: Picture] = [:]
+    /// Browsing shows the strip of thumbnails. Otherwise one photo fills the TV.
+    @Published var browsing = true { didSet { if browsing != oldValue { if browsing { secondsPerPhoto = 0 }; draw() } } }
+    @Published var secondsPerPhoto = 0 { didSet { if secondsPerPhoto > 0 { browsing = false }; restartTimer() } }
 
     var show: (CVPixelBuffer) -> Void = { _ in }
     private var sources: [Source] = []
-    private var ready: [Int: Task<RenderedPhoto?, Never>] = [:]
-    private var timer: Timer?
+    private var ready: [Int: Task<Picture?, Never>] = [:]
+    private var wantedThumbnails: [Int] = [], loadingThumbnails: Set<Int> = [], failedThumbnails: Set<Int> = []
+    private var timer: Timer?, redraw: Task<Void, Never>?
+    private var drawing = 0, showID = 0
 
     func start(_ new: [Source]) {
         clear()
-        sources = new; count = new.count
+        sources = new; count = new.count; browsing = true
         go(to: 0)
-        restartTimer()
     }
 
     func clear() {
-        timer?.invalidate(); timer = nil
+        showID += 1; drawing += 1
+        timer?.invalidate(); timer = nil; redraw?.cancel(); redraw = nil
         ready.values.forEach { $0.cancel() }
-        ready = [:]; sources = []; count = 0; index = 0; preview = nil; message = nil
+        ready = [:]; sources = []; count = 0; index = 0; photo = nil; message = nil
+        thumbnails = [:]; wantedThumbnails = []; loadingThumbnails = []; failedThumbnails = []
+        secondsPerPhoto = 0
     }
 
     func next() { go(to: index + 1); restartTimer() }
     func previous() { go(to: index - 1); restartTimer() }
 
-    private func go(to wanted: Int) {
+    func go(to wanted: Int) {
         guard count > 0 else { return }
         index = (wanted + count) % count
-        let now = index
+        let now = index, show = showID
         // Photos on either side are prepared early, so moving on is instant. Others are let go.
         let near = Set([0, 1, -1, 2].map { ((now + $0) % count + count) % count })
         for (key, task) in ready where !near.contains(key) { task.cancel(); ready[key] = nil }
+        for i in (now - 8)...(now + 8) { wantThumbnail(i) }
         let current = prepare(now)
         Task {
             let photo = await current.value
-            for other in near { _ = prepare(other) }
-            guard now == index, count > 0, ready[now] == current else { return }
-            if let photo { message = nil; preview = photo.preview; show(photo.picture) }
-            else { preview = nil; message = "This photo could not be opened." }
+            guard show == showID else { return }
+            if now == index { for other in near { _ = prepare(other) } }
+            guard now == index else { return }
+            self.photo = photo
+            message = photo == nil ? "This photo could not be opened." : nil
+            draw()
         }
     }
 
-    private func prepare(_ i: Int) -> Task<RenderedPhoto?, Never> {
+    private func prepare(_ i: Int) -> Task<Picture?, Never> {
         if let task = ready[i] { return task }
         let source = sources[i]
-        let task = Task.detached(priority: .userInitiated) { () -> RenderedPhoto? in
-            let image: CGImageSource?
-            switch source {
-            case .file(let url): image = CGImageSourceCreateWithURL(url as CFURL, nil)
-            case .library(let item):
-                let data = try? await item.loadTransferable(type: Data.self)
-                image = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
-            case .google(let google, let id):
-                let data = try? await google.photo(id)
-                image = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
-            }
-            guard let image, !Task.isCancelled else { return nil }
-            return PhotoRenderer.render(image)
+        let task = Task.detached(priority: .userInitiated) { () -> Picture? in
+            guard let image = await source.read(thumbnail: false), !Task.isCancelled else { return nil }
+            return PhotoRenderer.load(image)
         }
         ready[i] = task
         return task
+    }
+
+    // MARK: Drawing for the TV
+
+    private func draw() {
+        guard let photo, count > 0 else { return }
+        drawing += 1
+        let id = drawing, strip = browsing && count > 1 ? Strip(thumbnails: (0..<count).map { thumbnails[$0] }, current: index) : nil
+        Task {
+            let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(photo, strip: strip) }.value
+            if id == drawing, let frame { show(frame.buffer) } // a newer drawing replaces this one
+        }
+    }
+
+    // MARK: Thumbnails
+
+    /// Loads a few at a time, those asked for most recently first.
+    func wantThumbnail(_ i: Int) {
+        guard i >= 0, i < count, thumbnails[i] == nil, !loadingThumbnails.contains(i), !failedThumbnails.contains(i) else { return }
+        wantedThumbnails.removeAll { $0 == i }
+        wantedThumbnails.append(i)
+        loadThumbnails()
+    }
+
+    private func loadThumbnails() {
+        while loadingThumbnails.count < 4, let i = wantedThumbnails.popLast() {
+            loadingThumbnails.insert(i)
+            let source = sources[i], show = showID
+            Task {
+                let picture = await Task.detached(priority: .utility) { () -> Picture? in
+                    await source.read(thumbnail: true).flatMap(PhotoRenderer.loadThumbnail)
+                }.value
+                guard show == showID else { return }
+                loadingThumbnails.remove(i)
+                if let picture { thumbnails[i] = picture } else { failedThumbnails.insert(i) }
+                loadThumbnails()
+                if browsing, abs(i - index) < 14, redraw == nil { // gather arrivals into one new picture
+                    redraw = Task {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        redraw = nil; draw()
+                    }
+                }
+            }
+        }
     }
 
     private func restartTimer() {
@@ -81,6 +138,8 @@ final class PhotoShow: ObservableObject {
             Task { @MainActor in if let self { self.go(to: self.index + 1) } }
         }
     }
+
+    // MARK: Files
 
     /// Asks for image files or folders. A folder adds the images directly inside it.
     static func pickFiles() -> [Source] {
@@ -92,7 +151,7 @@ final class PhotoShow: ObservableObject {
         return images(in: panel.urls).map(Source.file)
     }
 
-    nonisolated static func images(in urls: [URL]) -> [URL] {
+    private static func images(in urls: [URL]) -> [URL] {
         urls.flatMap { url -> [URL] in
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return [url] }
             let inside = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.contentTypeKey], options: .skipsHiddenFiles)) ?? []

@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct ContentView: View {
     @StateObject private var sharer = Sharer()
-    @State private var pickingPhotos = false, settingUpGoogle = false
+    @State private var pickingPhotos = false
+    @State private var settingUpGoogle = false
     @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
@@ -73,7 +74,8 @@ struct ContentView: View {
 struct GoogleSetup: View {
     @ObservedObject var sharer: Sharer
     @Environment(\.dismiss) private var dismiss
-    @State private var choosing = false, wrongFile = false
+    @State private var choosing = false
+    @State private var wrongFile = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -116,21 +118,47 @@ struct PhotoControls: View {
         VStack(spacing: 10) {
             ZStack {
                 Color.black
-                if let preview = photos.preview { Image(decorative: preview, scale: 1).resizable().scaledToFit() }
+                if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
                 else if let message = photos.message { Text(message).foregroundStyle(.white) }
                 else { ProgressView().colorScheme(.dark) }
             }
             .aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
+            .onTapGesture { photos.browsing.toggle() }
+            if photos.browsing && photos.count > 1 { strip }
             HStack {
-                Button("Previous", systemImage: "chevron.left") { photos.previous() }.keyboardShortcut(.leftArrow, modifiers: [])
-                Button("Next", systemImage: "chevron.right") { photos.next() }.keyboardShortcut(.rightArrow, modifiers: [])
+                Button("Previous", systemImage: "chevron.left") { photos.previous() }.keyboardShortcut(.leftArrow, modifiers: []).labelStyle(.iconOnly)
+                Button("Next", systemImage: "chevron.right") { photos.next() }.keyboardShortcut(.rightArrow, modifiers: []).labelStyle(.iconOnly)
                 Text("\(photos.index + 1) of \(photos.count)").monospacedDigit()
                 Spacer()
+                Button(photos.browsing ? "Fill the TV" : "Browse") { photos.browsing.toggle() }.keyboardShortcut(.space, modifiers: [])
                 Picker("Slideshow", selection: $photos.secondsPerPhoto) {
                     Text("Off").tag(0)
                     ForEach([5, 10, 30], id: \.self) { Text("\($0) sec").tag($0) }
                 }.fixedSize()
-            }.labelStyle(.iconOnly)
+            }
         }.padding(.vertical, 6)
+    }
+
+    private var strip: some View {
+        ScrollViewReader { scroller in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 6) {
+                    ForEach(0..<photos.count, id: \.self) { i in
+                        Button { photos.go(to: i) } label: {
+                            ZStack {
+                                Color.gray.opacity(0.25)
+                                if let small = photos.thumbnails[i] { Image(decorative: small.image, scale: 1).resizable().scaledToFill() }
+                            }
+                            .frame(width: 72, height: 54).clipShape(RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: i == photos.index ? 3 : 0))
+                        }
+                        .buttonStyle(.plain).id(i).onAppear { photos.wantThumbnail(i) }
+                        .accessibilityLabel("Photo \(i + 1)")
+                    }
+                }.padding(.bottom, 10)
+            }
+            .frame(height: 68)
+            .onChange(of: photos.index) { _, i in withAnimation { scroller.scrollTo(i, anchor: .center) } }
+        }
     }
 }

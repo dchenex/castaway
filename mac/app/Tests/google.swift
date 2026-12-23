@@ -17,7 +17,10 @@ import Foundation
         precondition(again == first)
         let renewed = try await google.photo("p2") // its first link is out of date
         precondition(String(decoding: renewed, as: UTF8.self) == "bytes of p2")
-        precondition(try FileManager.default.contentsOfDirectory(atPath: GooglePhotos.folder.path).count == 2)
+        let small = try await google.photo("p1", size: .thumbnail) // kept apart from the big copy
+        precondition(String(decoding: small, as: UTF8.self) == "small p1")
+        let saved = try FileManager.default.contentsOfDirectory(atPath: GooglePhotos.folder.path)
+        precondition(saved.count == 3)
         await google.finish()
         precondition(!FileManager.default.fileExists(atPath: GooglePhotos.folder.path), "saved copies must be gone")
         print("google ok")
