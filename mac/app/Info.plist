@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
 	<key>CFBundleDisplayName</key><string>Wi-Fi Screen Share</string>
 	<key>CFBundleExecutable</key><string>WiFiScreenShare</string>
+	<key>CFBundleIconFile</key><string>icon</string>
 	<key>CFBundleIdentifier</key><string>com.example.wifiscreenshare</string>
 	<key>CFBundleName</key><string>Wi-Fi Screen Share</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
