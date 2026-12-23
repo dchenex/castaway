@@ -45,12 +45,12 @@ final class StreamServer {
     var viewerCount: Int { lock.lock(); defer { lock.unlock() }; return viewers.count }
 
     /// Starts on the first free port from `first` and returns it.
-    func start(first: UInt16 = 8080) throws -> UInt16 {
+    func start(first: UInt16 = 8080, tries: UInt16 = 10) throws -> UInt16 {
         let fd = socket(AF_INET, streamSocket, 0)
         guard fd >= 0 else { throw SocketError(step: "socket", code: errno) }
         var yes: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
-        for port in first..<(first + 10) {
+        for port in first..<(first + tries) {
             var address = sockaddr_in()
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = port.bigEndian

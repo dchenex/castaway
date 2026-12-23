@@ -10,5 +10,5 @@
 	<key>CFBundleVersion</key><string>0</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>
-	<key>NSLocalNetworkUsageDescription</key><string>Lets your TV open the sharing page.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Finds your TVs and lets them open the sharing page.</string>
 </dict></plist>

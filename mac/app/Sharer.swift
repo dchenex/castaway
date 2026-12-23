@@ -10,7 +10,7 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var needsPermission = false
 
     @Published private(set) var isFollowing = false
-    let photos = PhotoFollower()
+    let photos = PhotoFollower(), tvs = TVs()
 
     /// Pictures first, or motion first. Changing it takes effect at once.
     @Published var sharpest = UserDefaults.standard.object(forKey: "sharpest") as? Bool ?? true {
@@ -39,7 +39,7 @@ final class Sharer: NSObject, ObservableObject {
         do {
             guard let url = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
             let server = StreamServer(page: try Data(contentsOf: url), code: code, maxBacklog: 16_000_000)
-            port = try server.start()
+            port = try Self.start(server)
             feed = Feed(server: server, quality: quality)
         } catch {
             problem = "Could not start sharing on this network: \(error)"
@@ -55,11 +55,27 @@ final class Sharer: NSObject, ObservableObject {
         picker.defaultConfiguration = options
         picker.add(self)
         picker.isActive = true
+        tvs.start()
         follow()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.photos.check(); self?.refresh() }
         }
     }
+
+    /// Uses the same port every time, so an address saved on a TV keeps working.
+    private static func start(_ server: StreamServer) throws -> UInt16 {
+        let usual = UInt16(exactly: UserDefaults.standard.integer(forKey: "port")).flatMap { $0 == 0 ? nil : $0 } ?? 8080
+        for _ in 0..<10 { // the previous copy of the app may still be closing
+            if let port = try? server.start(first: usual, tries: 1) { return port }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        let port = try server.start(first: usual)
+        if UserDefaults.standard.object(forKey: "port") == nil { UserDefaults.standard.set(Int(port), forKey: "port") }
+        return port
+    }
+
+    /// Opens the sharing page on a TV.
+    func send(to tv: TVs.TV) { if feed != nil { tvs.send(tv, path: ":\(port)/\(code)") } }
 
     func choose() { problem = nil; needsPermission = false; SCContentSharingPicker.shared.present() }
 
@@ -204,23 +220,4 @@ final class Feed: NSObject, SCStreamOutput {
         default: break
         }
     }
-}
-
-/// This Mac's addresses on Wi-Fi and Ethernet.
-func localAddresses() -> [String] {
-    var list: UnsafeMutablePointer<ifaddrs>?
-    guard getifaddrs(&list) == 0 else { return [] }
-    defer { freeifaddrs(list) }
-    var found: [String] = [], next = list
-    while let entry = next?.pointee {
-        next = entry.ifa_next
-        guard String(cString: entry.ifa_name).hasPrefix("en"), entry.ifa_flags & UInt32(IFF_UP) != 0,
-              let address = entry.ifa_addr, Int32(address.pointee.sa_family) == AF_INET else { continue }
-        var host = [CChar](repeating: 0, count: 64)
-        if getnameinfo(address, socklen_t(MemoryLayout<sockaddr_in>.size), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
-            let text = String(cString: host)
-            if !text.hasPrefix("169.254.") { found.append(text) }
-        }
-    }
-    return found
 }

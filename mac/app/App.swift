@@ -22,7 +22,10 @@ struct ContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("1. Open this address in your TV's web browser").font(.headline)
+                Text("1. Open the page on your TV").font(.headline)
+                TVList(tvs: sharer.tvs, send: sharer.send)
+                Text("On any other TV, open this in its web browser. It stays the same, so you can bookmark it.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if sharer.addresses.isEmpty {
                     Text("Connect this Mac to your network first.").foregroundStyle(.red)
                 }
@@ -58,6 +61,26 @@ struct ContentView: View {
             UpdateView()
         }
         .padding(24).frame(width: 460, alignment: .leading)
+    }
+}
+
+struct TVList: View {
+    @ObservedObject var tvs: TVs
+    let send: (TVs.TV) -> Void
+
+    var body: some View {
+        if tvs.list.isEmpty { Text("Looking for LG TVs on your network…").foregroundStyle(.secondary) }
+        ForEach(tvs.list) { tv in
+            HStack {
+                Image(systemName: "tv")
+                VStack(alignment: .leading) {
+                    Text(verbatim: tv.name)
+                    if let note = tvs.notes[tv.id] { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer()
+                Button("Send to TV") { send(tv) }.disabled(tvs.busy.contains(tv.id))
+            }
+        }
     }
 }
 

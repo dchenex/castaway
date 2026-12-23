@@ -9,17 +9,19 @@ video{position:fixed;top:0;left:0;width:100vw;height:100vh;object-fit:contain}
 button{font:inherit;font-weight:600;padding:.7em 1.4em;border:0;border-radius:12px;background:#ffc857;color:#1b1400}
 button:focus{outline:4px solid #fff;outline-offset:4px}
 p{max-width:75vw}
+#begin{position:fixed;bottom:6vh;left:50%;transform:translateX(-50%);font-size:3vh;z-index:1}
 </style></head>
 <body>
 <video id="video" muted playsinline></video>
-<div id="panel"><button id="begin" autofocus>Press OK to start</button><p id="status" role="status"></p></div>
+<div id="panel"><p id="status" role="status"></p></div>
+<button id="begin" autofocus>Press OK for full screen and sound</button>
 <script>
 // TV browsers are often years old, so this sticks to older JavaScript.
 (function () {
   'use strict';
   function $(id) { return document.getElementById(id); }
   var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
-  var source, sb, waiting, codec, run = 0, firstData = 0, max = 1080;
+  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080;
   // iPhones only have the "managed" kind of this player.
   var Player = window.MediaSource || window.ManagedMediaSource, managed = !window.MediaSource;
   try { if (Player.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
@@ -27,19 +29,26 @@ p{max-width:75vw}
 
   function show(text) { $('panel').className = ''; $('status').textContent = text; }
 
-  $('begin').onclick = function () {
+  // The picture starts by itself. Browsers allow full screen and sound only after a press.
+  function pressed() {
     $('begin').style.display = 'none';
-    if (!code) return show('Add the 4-digit code to the end of the address, as the app shows it.');
-    if (!Player || !window.fetch || !window.ReadableStream) {
-      return show('This browser cannot play the stream. Update it, or try a computer, a newer phone, a streaming stick or a game console.');
-    }
+    document.removeEventListener('click', pressed); document.removeEventListener('keydown', pressed);
     var AC = window.AudioContext || window.webkitAudioContext;
     try { ctx = new AC({ sampleRate: 44100 }); } catch (e) { try { ctx = new AC(); } catch (e2) {} }
     if (ctx && ctx.resume) ctx.resume();
     var root = document.documentElement, full = root.requestFullscreen || root.webkitRequestFullscreen;
     if (full) { try { var f = full.call(root); if (f && f.catch) f.catch(function () {}); } catch (e) {} }
+  }
+  document.addEventListener('click', pressed); document.addEventListener('keydown', pressed);
+  setTimeout(function () { $('begin').style.display = 'none'; }, 15000);
+
+  function begin() {
+    if (!code) return show('Add the 4-digit code to the end of the address, as the app shows it.');
+    if (!Player || !window.fetch || !window.ReadableStream) {
+      return show('This browser cannot play the stream. Update it, or try a computer, a newer phone, a streaming stick or a game console.');
+    }
     connect();
-  };
+  }
 
   function connect() {
     var me = ++run;
@@ -52,13 +61,15 @@ p{max-width:75vw}
       if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+      heard = Date.now();
       show('Connected. Choose what to share on your device.');
       return read(r.body.getReader(), me);
     }).catch(function () { retry(me, 2000); });
   }
   function retry(me, delay) {
     if (me !== run) return;
-    run++;
+    run++; heard = 0; firstData = 0;
+    video.removeAttribute('src'); video.load(); // do not leave an old picture up
     if (delay === 2000) show('Waiting for the picture. Start sharing on your device.');
     setTimeout(connect, delay);
   }
@@ -68,6 +79,7 @@ p{max-width:75vw}
     return reader.read().then(function step(r) {
       if (me !== run) { reader.cancel(); return; }
       if (r.done) throw new Error('ended');
+      heard = Date.now();
       parts.push(r.value); held += r.value.length;
       if (held < need) return reader.read().then(step); // join a big picture once, not per piece
       var joined = new Uint8Array(held), to = 0;
@@ -117,6 +129,9 @@ p{max-width:75vw}
     if (firstData && Date.now() - firstData > 10000 && video.readyState < 2 && !video.currentTime) lower();
   }, 1000);
 
+  // The device sends something every second. Silence means it slept or left the network.
+  setInterval(function () { if (heard && Date.now() - heard > 8000) retry(run, 2000); }, 1000);
+
   // Stay close to live: jump if far behind, play slightly fast if a little behind.
   setInterval(function () {
     var b = video.buffered;
@@ -147,5 +162,6 @@ p{max-width:75vw}
     node.buffer = buffer; node.connect(window.testTap || ctx.destination); node.start(nextTime);
     nextTime += n / rate; stats.audioPlayed++;
   }
+  begin();
 })();
 </script></body></html>

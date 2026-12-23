@@ -10,9 +10,10 @@ version() { plutil -extract version raw "../extension/$1.json"; }
 APP="build/Wi-Fi Screen Share.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 for arch in arm64 x86_64; do
-  swiftc -O -swift-version 5 -parse-as-library -target "$arch-apple-macos14.0" App.swift Sharer.swift PhotoFollower.swift PhotoLink.swift Updater.swift "$CORE"/Video/PhotoRenderer.swift "${SHARED[@]}" -o "build/app-$arch" &
+  swiftc -O -swift-version 5 -parse-as-library -target "$arch-apple-macos14.0" App.swift Sharer.swift PhotoFollower.swift PhotoLink.swift TVs.swift Updater.swift "$CORE"/Video/PhotoRenderer.swift "${SHARED[@]}" -o "build/app-$arch" &
 done
 swiftc -O -swift-version 5 Tests/main.swift "$CORE"/Video/PhotoRenderer.swift "${SHARED[@]}" -o build/feed &
+swiftc -swift-version 5 TVs.swift Tests/tvs/main.swift -o build/tvs &
 for job in $(jobs -p); do wait "$job"; done
 lipo -create build/app-arm64 build/app-x86_64 -output "$APP/Contents/MacOS/WiFiScreenShare"
 cp Info.plist "$APP/Contents/"; plutil -replace CFBundleVersion -string "${BUILD:-0}" "$APP/Contents/Info.plist"
