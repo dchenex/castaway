@@ -10,13 +10,19 @@ Needs macOS 14 or newer and no particular browser on the Mac.
 1. Download **WiFiScreenShare.zip** from the [latest release](https://github.com/dchenex/wifi-screen-share/releases/latest),
    unzip it, move the app to Applications and open it. macOS blocks it the first time because it is not signed with a paid Apple
    account: go to System Settings > Privacy & Security and click **Open Anyway**.
-2. Open the address it shows, code included, in the TV's web browser and press OK.
-3. To show photos, leave **Photos I open** on and click **Add the Chrome extension** once.
+2. On an LG TV, click **Send to TV** and choose Allow on the TV the first time (it may call the
+   app "LG Remote App"). On any other TV, open the address the app shows, code included, in its
+   web browser. The code and port stay the same, so you can bookmark it. If the address still
+   changes, your router gave the Mac a new one; reserve one for it in the router's settings.
+   The page starts by itself, and waits when the app is closed. Press OK for full screen and sound.
+3. To show photos, leave **Photos I open** on and follow the steps there once to add the extension.
    Then use your Mac as normal: when you open a photo in Google Photos, the TV shows it at
    up to 4K. When you leave the photo, the TV goes black. Nothing else is sent.
 4. To show everything instead, click **Screen or window**. Sound is included.
 
-The extension works in Chrome and browsers built on it, such as Edge and Brave. It uses the
+The extension works in Zen, and in Chrome and browsers built on it, such as Edge and Brave. Zen
+must be told to accept add-ons that Mozilla has not signed (`xpinstall.signatures.required` set to
+`false` in `about:config`); this applies to every add-on, so only add ones you trust. It uses the
 Google sign-in you already have there and hands photos only to the app on this Mac, which
 keeps them in memory.
 
