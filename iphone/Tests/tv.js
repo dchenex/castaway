@@ -37,6 +37,9 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     console.log({ sizes: [...sizes], worstDelaySeconds: worst.toFixed(2), toneHeard: `${loud}/36`, frames: frames.at(-1), errors });
     assert(sizes.has('498x1080') && sizes.has('1920x886'), 'both orientations must play');
     assert(worst < 1.5, 'must stay near live'); assert(loud > 24, 'tone must be heard'); assert(frames.at(-1) > 200); assert.deepEqual(errors, []);
+    // The device falls asleep and wakes up: the TV must notice, wait, and carry on by itself.
+    const panel = (off) => tv.waitForFunction((off) => (document.getElementById('panel').className === 'off') === off, off, { timeout: 25000 });
+    srv.kill('SIGSTOP'); await panel(false); srv.kill('SIGCONT'); await panel(true); console.log('reconnected by itself');
     assert.equal(await get(`${base}/etc/passwd`), 404);
     for (let i = 0; i < 5; i++) assert.equal(await get(`${base}/stream?code=1111`), 403);
     assert.equal(await get(`${base}/stream?code=4821`), 429, 'guessing must lock out');
