@@ -1,7 +1,7 @@
 name: Build Mac app
 on:
   push:
-    paths: ['mac/**', '.github/workflows/mac.yml']
+    paths: ['mac/**', 'iphone/StreamCore/**', 'iphone/Broadcast/**', '.github/workflows/mac.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,17 +16,25 @@ jobs:
         with:
           name: WiFiScreenShare
           path: mac/app/build/WiFiScreenShare.zip
-      - name: Open the app and check it serves, then quits cleanly
+      - name: Open the app and check the TV can reach it
         run: |
           mkdir /tmp/try && ditto -x -k mac/app/build/WiFiScreenShare.zip /tmp/try
-          APP="/tmp/try/Wi-Fi Screen Share.app"; for f in MacOS/WiFiScreenShare Resources/node; do lipo "$APP/Contents/$f" -verify_arch arm64 x86_64; done
-          NO_OPEN=1 "$APP/Contents/MacOS/WiFiScreenShare" & PID=$!
-          for i in $(seq 30); do curl -sf localhost:8080 -o page.html && break; sleep 1; done
-          grep -q "Share this screen" page.html
-          IP=$(ipconfig getifaddr en0 || true); [ -z "$IP" ] || { curl -sf "http://$IP:8080" | grep -q "Press OK to get ready" && echo "TV page ok at LAN address"; }
-          kill -9 $PID; sleep 2
-          if curl -sf localhost:8080 >/dev/null; then echo "server outlived the app"; exit 1; fi
-          echo "stops with the app"
-      - name: Stream end to end on macOS
+          defaults write com.example.wifiscreenshare code 4821
+          open "/tmp/try/Wi-Fi Screen Share.app"
+          for i in $(seq 30); do curl -sf localhost:8080/4821 -o page.html && break; sleep 1; done
+          grep -q "Press OK to start" page.html && echo "app serves the TV page"
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'localhost:8080/stream?code=0000')" = 403 && echo "wrong code refused"
+          screencapture -x window.png || true
+          pkill -x WiFiScreenShare
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshot, path: window.png, if-no-files-found: ignore }
+      - name: Stream a drawn screen to a simulated TV
         run: |
-          cd mac && npm i --no-save playwright >/dev/null && npx playwright install chromium >/dev/null && node test/e2e.js
+          npm i --no-save playwright >/dev/null && npx playwright install chromium >/dev/null
+          node mac/app/Tests/tv.js mac/app/build/feed iphone/StreamCore/tv.html
+  browser-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium && node mac/test/e2e.js

@@ -42,7 +42,7 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     assert.equal(await get(`${base}/stream?code=4821`), 429, 'guessing must lock out');
     const n = await tv.evaluate(() => document.getElementById('video').currentTime); await tv.waitForTimeout(1500);
     assert(await tv.evaluate(() => document.getElementById('video').currentTime) > n, 'the TV already watching is not cut off');
-    srv.kill(); await tv.waitForFunction(() => /Waiting for your iPhone/.test(document.body.innerText) && document.getElementById('panel').className === '', null, { timeout: 8000 });
+    srv.kill(); await tv.waitForFunction(() => /Waiting for the picture/.test(document.body.innerText) && document.getElementById('panel').className === '', null, { timeout: 8000 });
     console.log('PASS');
   } finally { await browser.close(); srv.kill(); }
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

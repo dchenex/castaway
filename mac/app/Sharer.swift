@@ -1,0 +1,179 @@
+import AppKit
+import ScreenCaptureKit
+
+/// Captures what the person picks in the macOS sharing menu and feeds it to the TV.
+@MainActor
+final class Sharer: NSObject, ObservableObject {
+    @Published private(set) var addresses: [String] = []
+    @Published private(set) var isSharing = false
+    @Published private(set) var status = "Starting…"
+    @Published private(set) var needsPermission = false
+
+    private var feed: Feed?
+    private var stream: SCStream?
+    private var port: UInt16 = 0
+    private var code = ""
+    private var problem: String?
+    private var awake: NSObjectProtocol?
+
+    override init() {
+        super.init()
+        let defaults = UserDefaults.standard
+        code = defaults.string(forKey: "code") ?? String(Int.random(in: 1000...9999))
+        defaults.set(code, forKey: "code")
+        do {
+            guard let url = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
+            let server = StreamServer(page: try Data(contentsOf: url), code: code)
+            port = try server.start()
+            feed = Feed(server: server)
+        } catch {
+            problem = "Could not start sharing on this network: \(error)"
+        }
+        let picker = SCContentSharingPicker.shared
+        var options = SCContentSharingPickerConfiguration()
+        options.allowedPickerModes = [.singleDisplay, .singleWindow, .singleApplication]
+        picker.defaultConfiguration = options
+        picker.add(self)
+        picker.isActive = true
+        refresh()
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    func choose() { problem = nil; needsPermission = false; SCContentSharingPicker.shared.present() }
+
+    func stop() {
+        let old = stream
+        stream = nil
+        feed?.pause()
+        setSharing(false)
+        if let old { Task { try? await old.stopCapture() } }
+    }
+
+    private func share(_ filter: SCContentFilter) async {
+        guard let feed else { return }
+        if let old = stream { stream = nil; try? await old.stopCapture() }
+        let size = filter.contentRect.size, pixels = CGFloat(filter.pointPixelScale)
+        let scale = min(1, 1920 / (size.width * pixels), 1080 / (size.height * pixels))
+        let settings = SCStreamConfiguration()
+        settings.width = max(2, Int(size.width * pixels * scale) & ~1)
+        settings.height = max(2, Int(size.height * pixels * scale) & ~1)
+        settings.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        settings.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        settings.queueDepth = 6
+        settings.capturesAudio = true
+        settings.sampleRate = 48000
+        settings.channelCount = 2
+        settings.excludesCurrentProcessAudio = true
+        let new = SCStream(filter: filter, configuration: settings, delegate: self)
+        do {
+            try new.addStreamOutput(feed, type: .screen, sampleHandlerQueue: feed.videoQueue)
+            try new.addStreamOutput(feed, type: .audio, sampleHandlerQueue: feed.audioQueue)
+            feed.resume()
+            stream = new
+            try await new.startCapture()
+            problem = nil; needsPermission = false
+            setSharing(true)
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func fail(_ error: Error) {
+        stream = nil
+        feed?.pause()
+        let error = error as NSError
+        if error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userDeclined.rawValue {
+            needsPermission = true
+            problem = "macOS blocked screen recording. Turn on Wi-Fi Screen Share in the settings below, then quit and reopen this app."
+        } else if error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userStopped.rawValue {
+            problem = nil
+        } else {
+            problem = "Could not capture the screen: \(error.localizedDescription) (\(error.code))"
+        }
+        setSharing(false)
+    }
+
+    private func setSharing(_ on: Bool) {
+        isSharing = on
+        if on, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Sharing the screen")
+        } else if !on, let token = awake {
+            ProcessInfo.processInfo.endActivity(token); awake = nil
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        let now = localAddresses().map { "http://\($0):\(port)/\(code)" }
+        if now != addresses { addresses = now }
+        let tvs = feed?.server.viewerCount ?? 0
+        let text: String
+        if let problem { text = problem }
+        else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")." }
+        else { text = tvs == 0 ? "Not sharing." : "Your TV is connected. Choose what to show." }
+        if text != status { status = text }
+    }
+}
+
+extension Sharer: SCContentSharingPickerObserver {
+    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        Task { @MainActor in await self.share(filter) }
+    }
+    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {}
+    nonisolated func contentSharingPickerStartDidFailWithError(_ error: Error) {
+        Task { @MainActor in self.fail(error) }
+    }
+}
+
+extension Sharer: SCStreamDelegate {
+    nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
+        Task { @MainActor in if stream === self.stream { self.fail(error) } }
+    }
+}
+
+/// Receives pictures and sound on background queues.
+final class Feed: NSObject, SCStreamOutput {
+    let server: StreamServer
+    let videoQueue = DispatchQueue(label: "capture.video"), audioQueue = DispatchQueue(label: "capture.audio")
+    private let video: VideoPipeline
+
+    init(server: StreamServer) {
+        self.server = server
+        video = VideoPipeline(server: server)
+        super.init()
+        server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
+    }
+
+    func pause() { video.pause() }
+    func resume() { video.resume() }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        switch type {
+        case .screen: // unchanged screens arrive without a picture; the pipeline repeats the last one
+            if let image = sampleBuffer.imageBuffer { video.capture(image, orientation: .up, time: sampleBuffer.presentationTimeStamp) }
+        case .audio: server.sendAudio(sampleBuffer, timedBy: video)
+        default: break
+        }
+    }
+}
+
+/// This Mac's addresses on Wi-Fi and Ethernet.
+func localAddresses() -> [String] {
+    var list: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&list) == 0 else { return [] }
+    defer { freeifaddrs(list) }
+    var found: [String] = [], next = list
+    while let entry = next?.pointee {
+        next = entry.ifa_next
+        guard String(cString: entry.ifa_name).hasPrefix("en"), entry.ifa_flags & UInt32(IFF_UP) != 0,
+              let address = entry.ifa_addr, Int32(address.pointee.sa_family) == AF_INET else { continue }
+        var host = [CChar](repeating: 0, count: 64)
+        if getnameinfo(address, socklen_t(MemoryLayout<sockaddr_in>.size), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+            let text = String(cString: host)
+            if !text.hasPrefix("169.254.") { found.append(text) }
+        }
+    }
+    return found
+}

@@ -18,7 +18,7 @@ final class VideoPipeline {
 
     private var last: (image: CVPixelBuffer, orientation: CGImagePropertyOrientation)?
     private var lastTime = CMTime.zero
-    private var needsKey = true
+    private var needsKey = true, paused = false
     private var repeater: DispatchSourceTimer?
 
     private var encoder: VTCompressionSession?
@@ -49,11 +49,16 @@ final class VideoPipeline {
 
     func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime) {
         queue.sync {
+            guard !paused else { return }
             last = (image, orientation)
             guard (time - lastTime).seconds >= Self.minFrameGap else { return }
             encode(image, orientation, time)
         }
     }
+
+    /// While paused, late pictures are ignored and the last one is no longer repeated.
+    func pause() { queue.sync { paused = true; last = nil } }
+    func resume() { queue.sync { paused = false; needsKey = true } }
 
     func stop() {
         queue.sync {

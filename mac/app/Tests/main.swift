@@ -1,0 +1,55 @@
+// Sends a drawn phone screen through the real scaling, rotation, compression and server code.
+// The picture has a red square in its top-left corner, so a test can tell which way is up.
+import AVFoundation
+import ImageIO
+
+let server = StreamServer(page: try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), code: "4821")
+let video = VideoPipeline(server: server)
+server.onNeedsKeyFrame = { video.requestKeyFrame() }
+print("port", try! server.start(first: 8400)); fflush(stdout)
+
+func picture(_ w: Int, _ h: Int) -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+    let buffer = made!
+    CVPixelBufferLockBaseAddress(buffer, [])
+    let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt32.self), row = CVPixelBufferGetBytesPerRow(buffer) / 4
+    for y in 0..<h { for x in 0..<w { base[y * row + x] = x < w / 3 && y < h / 3 ? 0xFFFF0000 : 0xFF2040C0 } }
+    CVPixelBufferUnlockBaseAddress(buffer, [])
+    return buffer
+}
+
+let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)! // split float, as macOS sends
+var phase = 0.0
+func tone(at time: CMTime, frames: Int) -> CMSampleBuffer {
+    let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+    pcm.frameLength = AVAudioFrameCount(frames)
+    for i in 0..<frames {
+        phase += 2 * .pi * 440 / 48000
+        for c in 0..<2 { pcm.floatChannelData![c][i] = Float(sin(phase) * 0.4) }
+    }
+    var sample: CMSampleBuffer?
+    var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48000), presentationTimeStamp: time, decodeTimeStamp: .invalid)
+    CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil,
+                         formatDescription: format.formatDescription, sampleCount: frames, sampleTimingEntryCount: 1,
+                         sampleTimingArray: &timing, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sample)
+    CMSampleBufferSetDataBufferFromAudioBufferList(sample!, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0,
+                                                   bufferList: pcm.audioBufferList)
+    CMSampleBufferSetDataReady(sample!)
+    return sample!
+}
+
+let phone = picture(1290, 2796)
+let turns: [CGImagePropertyOrientation] = [.up, .right, .left, .down]
+let clock = CMClockGetHostTimeClock(), began = CMClockGetTime(clock)
+var soundAt = began, tick = 0
+while tick < 30 * 60 {
+    let now = CMClockGetTime(clock), t = (now - began).seconds
+    video.capture(phone, orientation: turns[Int(t / 4) % 4], time: now)
+    while soundAt < now {
+        server.sendAudio(tone(at: soundAt, frames: 960), timedBy: video)
+        soundAt = soundAt + CMTime(value: 960, timescale: 48000)
+    }
+    tick += 1
+    Thread.sleep(forTimeInterval: max(0, Double(tick) / 30 - (CMClockGetTime(clock) - began).seconds))
+}

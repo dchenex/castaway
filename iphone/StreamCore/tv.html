@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>iPhone on TV</title>
+<title>Screen to TV</title>
 <style>
 body{margin:0;background:#000;overflow:hidden;font-family:system-ui,sans-serif;color:#eef2f6}
 video{position:fixed;top:0;left:0;width:100vw;height:100vh;object-fit:contain}
@@ -12,7 +12,7 @@ p{max-width:75vw}
 </style></head>
 <body>
 <video id="video" muted playsinline></video>
-<div id="panel"><button id="begin" autofocus>Press OK to show your iPhone</button><p id="status" role="status"></p></div>
+<div id="panel"><button id="begin" autofocus>Press OK to start</button><p id="status" role="status"></p></div>
 <script>
 // TV browsers are often years old, so this sticks to older JavaScript.
 (function () {
@@ -26,7 +26,7 @@ p{max-width:75vw}
 
   $('begin').onclick = function () {
     $('begin').style.display = 'none';
-    if (!code) return show('Add the 4-digit code from your iPhone to the end of the address.');
+    if (!code) return show('Add the 4-digit code to the end of the address, as the app shows it.');
     if (!window.MediaSource || !window.fetch || !window.ReadableStream) {
       return show('This TV\'s browser is too old to receive the stream. Try the browser on a streaming stick or game console.');
     }
@@ -45,16 +45,17 @@ p{max-width:75vw}
     video.src = URL.createObjectURL(source);
     source.addEventListener('sourceopen', feed);
     fetch('/stream?code=' + encodeURIComponent(code)).then(function (r) {
-      if (r.status === 403) { show('That code is not right. Check the address on your iPhone.'); return; }
+      if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+      show('Connected. Choose what to share on your device.');
       return read(r.body.getReader(), me);
     }).catch(function () { retry(me, 2000); });
   }
   function retry(me, delay) {
     if (me !== run) return;
     run++;
-    if (delay === 2000) show('Waiting for your iPhone. Start the broadcast there.');
+    if (delay === 2000) show('Waiting for the picture. Start sharing on your device.');
     setTimeout(connect, delay);
   }
 

@@ -48,28 +48,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
             let orientation = raw.flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
             video?.capture(image, orientation: orientation, time: sampleBuffer.presentationTimeStamp)
         case .audioApp:
-            sendAudio(sampleBuffer)
+            if let video { server?.sendAudio(sampleBuffer, timedBy: video) }
         default:
             break // the microphone is never sent
         }
-    }
-
-    private func sendAudio(_ sampleBuffer: CMSampleBuffer) {
-        guard let server, server.viewerCount > 0,
-              let time = video?.streamTime(sampleBuffer.presentationTimeStamp.seconds),
-              let description = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
-              format.mFormatID == kAudioFormatLinearPCM else { return }
-        let flags = format.mFormatFlags
-        let layout = PCMLayout(isFloat: flags & kAudioFormatFlagIsFloat != 0,
-                               isBigEndian: flags & kAudioFormatFlagIsBigEndian != 0,
-                               bits: Int(format.mBitsPerChannel),
-                               channels: Int(format.mChannelsPerFrame),
-                               isInterleaved: flags & kAudioFormatFlagIsNonInterleaved == 0)
-        let samples = try? sampleBuffer.withAudioBufferList { list, _ in
-            layout.stereo16(list.map { UnsafeRawBufferPointer(start: $0.mData, count: Int($0.mDataByteSize)) })
-        }
-        if let samples { server.sendAudio(samples, rate: format.mSampleRate, time: time) }
     }
 
     private func stopWith(_ message: String) {
