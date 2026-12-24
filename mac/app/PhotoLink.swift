@@ -14,7 +14,6 @@ final class PhotoLink: @unchecked Sendable {
 
     enum Message: Sendable { 
         case photo(Data, step: Int, ahead: Bool, row: Bool), clear, beat(version: String?, isChromium: Bool)
-        case hold(Bool?) // on, off, or only asking
         case view(CGRect?), film(Film), filmEnd, want, bytes(Data, from: Int64)
         #if os(iOS)
         case note(String) // what the extension in Safari says about itself
@@ -79,7 +78,6 @@ final class PhotoLink: @unchecked Sendable {
         case "/film":
             guard let film = try? JSONDecoder().decode(Film.self, from: body), film.size > 0, film.time >= 0, film.rate > 0 else { return .refuse }
             return .message(.film(film), number)
-        case "/hold": return .message(.hold(body.isEmpty ? nil : body == Data("on".utf8)), number)
         case "/film-end": return .message(.filmEnd, number)
         case "/want": return .message(.want, number)
         case let path where path.hasPrefix("/bytes?from="):

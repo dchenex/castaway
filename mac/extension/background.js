@@ -3,7 +3,7 @@ const api = globalThis.browser ?? chrome;
 const inTab = api.runtime.getManifest().manifest_version === 2; // Firefox and Zen; see watch.js
 if (!inTab) importScripts('read.js');
 const APP = 'http://127.0.0.1:47811';
-let newest = 0;
+let newest = 0, leaving;
 
 const identity = (src) => src.split('?')[0].replace(/=[^=/]*$/, '');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -78,7 +78,6 @@ function tiny(src, tab) {
   return one;
 }
 async function strip({ row, at, marked, seq }, tab) {
-  if (await (await toApp('/beat', seq)).text() === 'off') return;
   const things = row.map(({ src, ratio }) => ({ ratio, one: tiny(src, tab) })), all = Promise.all(things.map((t) => t.one.ready));
   const W = 3840 * half, H = 2160 * half, tall = 340 * half, gap = 24 * half, top = H - tall - 70 * half;
   const draw = async (step) => {
@@ -110,6 +109,9 @@ async function handle(message, tab) {
     await api.storage.session.set({ tab });
     await show(message, tab);
   } else if (type === 'strip') {
+    await leaving;
+    const answer = await (await toApp('/beat', seq)).text();
+    if (answer === 'off' || answer === 'kept') return answer; // the TV keeps the last photo
     newest = seq; endFilm();
     await api.storage.session.set({ tab });
     await strip(message, tab);
@@ -143,14 +145,12 @@ async function handle(message, tab) {
     endFilm();
     await toApp('/film-end', seq);
   } else if (type === 'clear') {
-    newest = seq; endFilm();
-    await toApp('/clear', seq);
+    endFilm();
+    leaving = toApp('/clear', seq).then((r) => r.text()).then((answer) => { if (answer !== 'kept' && newest < seq) newest = seq; }); // a better copy of one that stays may still come
+    await leaving;
   } else if (type === 'details') {
     const p = await kept.get(identity(open.src || ''))?.photo.catch(() => null), size = p && await createImageBitmap(p).catch(() => null);
     return [`4K copy: ${p ? `${size?.width}x${size?.height}, ${Math.round(p.size / 1000)} kB, ${p.type}` : 'none'}`, `loaded ahead: ${[...kept.values()].filter((c) => c.done).length} of ${kept.size}`, ...notes].join('\n');
-  } else if (type === 'hold') {
-    const answer = await toApp('/hold', 0, message.set);
-    return answer.ok ? answer.text() : 'none'; // app 0.20 or older
   } else if (type === 'beat') {
     if (!film) await hush(tab, false);
     return (await toApp('/beat', seq)).text();
@@ -219,5 +219,5 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
 
 api.tabs.onRemoved.addListener(async (id) => {
   const { tab } = await api.storage.session.get('tab');
-  if (id === tab) { newest = Date.now(); film = null; hushed = null; toApp('/clear', newest).catch(() => {}); }
+  if (id === tab) { film = null; hushed = null; newest = Date.now(); toApp('/clear', newest).catch(() => {}); }
 });

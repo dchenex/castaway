@@ -5,7 +5,7 @@ import CoreMedia
 import ImageIO
 import SwiftUI
 
-/// Shows the photo that is open in the browser, and black when none is.
+/// Shows the photo that is open in the browser. The last one stays on the TV until another is opened or someone takes it off.
 @MainActor
 final class PhotoFollower: ObservableObject {
     @Published private(set) var photo: Picture?
@@ -22,14 +22,6 @@ final class PhotoFollower: ObservableObject {
     /// Whether it is the row of small photos, for browsing.
     @Published private(set) var isRow = false
 
-    /// What goes to the TV: normally what is open in the browser.
-    struct Shown { var number = 0, photo: Picture?, original: Picture?, view: CGRect?, isRow = false }
-    /// The photo that stays on the TV while something else is open, if one is held.
-    @Published private(set) var hold: Shown?
-    var isHeld: Bool { hold != nil }
-    var shown: Shown { hold ?? Shown(number: number, photo: photo, original: original, view: view, isRow: isRow) }
-    var canHold: Bool { isOn && hold == nil && !isFilm && !isRow && photo != nil }
-
     /// How long the last change of photo took, in seconds since it was opened in the browser.
     struct Timing { var ahead = false, arrived = 0.0, drawn = 0.0, onTV: Double?, sharp: Double? }
     @Published private(set) var timing: Timing?
@@ -40,11 +32,6 @@ final class PhotoFollower: ObservableObject {
     var still: (_ id: UInt32, _ copy: Data) -> Void = { _, _ in }
     /// Called before the first picture of a video, which takes the photo's place.
     var uncover: () -> Void = {}
-    /// On the iPhone, the app's own photos can be held too. Nothing here goes to the TV then.
-    var otherHold: (isOn: () -> Bool, letGo: () -> Void)?
-    private var isHeldElsewhere: Bool { otherHold?.isOn() == true }
-    /// Whether anyone sees what is sent.
-    var hasTV: () -> Bool = { true }
     /// Whether a TV gains from pictures larger than 1080p.
     var drawsLarge: () -> Bool = { false }
     /// Called before the first picture of a video, and again when photos are back.
@@ -62,7 +49,7 @@ final class PhotoFollower: ObservableObject {
     private var link: PhotoLink?
     private var number = 0, step = 0, decoding = 0
     private var ready = 0 // whose photo `photo` is. While a new one is being read, it is still the one before
-    private var idleSince: Date?, lastHeard = Date.distantPast, lastFilm = Date.distantPast, filmNumber = 0
+    private var idleSince: Date?, lastHeard = Date.distantPast, lastFilm = Date.distantPast
     private var original: Picture?, view: CGRect? // the part that is zoomed in on
     private var film: FilmPlayer?
 
@@ -75,34 +62,31 @@ final class PhotoFollower: ObservableObject {
         } catch { problem = "Could not listen for the browser extension: \(error.localizedDescription)" }
     }
 
-    func start() { isOn = true; clear() }
-    func stop() { isOn = false; hold = nil; forget() }
+    /// Whether nothing is open any more and the TV keeps the last photo, or is black because it was taken off.
+    @Published private(set) var isKept = false
 
-    /// Keeps the open photo on the TV, or lets go and shows what is open now.
-    func setHold(_ on: Bool) {
-        if on {
-            guard canHold else { return }
-            film?.stop(); film = nil // one that has not begun yet
-            hold = shown
-        } else if hold != nil {
-            hold = nil; timing = nil
-            // An open video takes over by itself in a moment. Until then the TV keeps what it has.
-            if filmNumber != number || Date().timeIntervalSince(lastFilm) > 2 { draw() }
-        }
+    func start() { isOn = true; reset() }
+    func stop() { isOn = false; forget() }
+
+    /// Takes everything off the TV. What is still open in the browser does not come back; the next photo that is opened does.
+    func clearTV() {
+        endFilm()
+        decoding += 1; photo = nil; original = nil; view = nil; ready = number; step = 3; isRow = false; isKept = true
+        draw()
     }
 
-    /// Shows what is open again, after something else was on the TV.
-    func again() { if isOn { draw() } }
+    /// Makes the TV black at once.
+    func blacken() {
+        guard let black = PhotoRenderer.still(nil) else { return }
+        pictures += 1; still(pictures, black)
+    }
 
-    /// What is open has changed.
-    private func changed() { if hold == nil { draw() } }
-
-    /// Called every second. Goes black if the browser went away without saying so.
+    /// Called every second.
     func check() {
         let heard = Date().timeIntervalSince(lastHeard) < 8
         if heard != isLinked { isLinked = heard }
-        if !heard, number != 0, isOn { clear() }
-        if film != nil, Date().timeIntervalSince(lastFilm) > 5 { endFilm(); changed() }
+        if !heard, number != 0, isOn { leave() } // the browser went away without saying so
+        if film != nil, Date().timeIntervalSince(lastFilm) > 5 { endFilm(); draw() }
         if isOn, !isFilm, !isDrawing, !isLarge, drawsLarge() { draw() } // a TV that gains from it has joined since
     }
 
@@ -115,42 +99,42 @@ final class PhotoFollower: ObservableObject {
         #if os(iOS)
         if case .note(let text) = message { noted(text); return "ok" }
         #endif
-        if case .hold(let on) = message {
-            if on == false, isHeldElsewhere { otherHold?.letGo() } else if let on { setHold(on) }
-            return isHeld || isHeldElsewhere ? "held" : canHold && hasTV() ? "free" : "none"
-        }
         guard isOn else { return "off" }
         switch message {
         case .beat:
             // Looking at Google Photos, but not at one photo. A single one may be left over from just before a photo was opened.
+            if isKept, new != number || new == 0 { return "kept" }
+            if isKept, photo != nil { isKept = false } // it was only silent for a while, as phones are
             if new == 0, number != 0 {
-                if let idleSince { if Date().timeIntervalSince(idleSince) > 3 { clear() } } else { idleSince = Date() }
+                if let idleSince { if Date().timeIntervalSince(idleSince) > 3 { leave() } } else { idleSince = Date() }
             } else if new != 0 {
                 idleSince = nil
                 if new != number { return "resend" }
             }
         case .clear:
-            if new >= number { clear() }
+            if new >= number { leave() }
+            if isKept { return "kept" }
         case .photo(let data, let newStep, let ahead, let row):
             // Never let an older photo, or a rougher copy of this one, replace what is showing.
             guard new > number || (new == number && newStep > step) else { return "old" }
+            if row, isKept { return "kept" } // the row of small photos is only for before the first one
             if new > number {
-                endFilm(); original = nil; view = nil
+                endFilm(); original = nil; view = nil; isKept = false
                 opened = Double(new) / 1000; sent = [:]
                 if row != isRow { isRow = row }
-                timing = row || isHeld ? nil : Timing(ahead: ahead, arrived: Date().timeIntervalSince1970 - opened)
+                timing = row ? nil : Timing(ahead: ahead, arrived: Date().timeIntervalSince1970 - opened)
             }
             number = new; step = newStep; idleSince = nil
             decode(data, whole: newStep == 3)
         case .view(let part):
-            guard new == number else { return "old" }
+            guard new == number, !isKept else { return "old" }
             view = part
-            changed()
+            draw()
         case .film(let now):
             guard new >= number else { return "old" }
-            if new > number { number = new; ready = new; step = 0; decoding += 1; photo = nil; original = nil; view = nil; isRow = false }
-            lastFilm = Date(); filmNumber = new
-            if isHeld || isHeldElsewhere { return "quiet" }
+            if new > number { number = new; ready = new; step = 0; decoding += 1; photo = nil; original = nil; view = nil; isRow = false; isKept = false }
+            if isKept { return "quiet" }
+            lastFilm = Date()
             if film?.isSame(now) != true {
                 film?.stop()
                 var isFirst = true
@@ -163,9 +147,9 @@ final class PhotoFollower: ObservableObject {
             film?.follow(now)
             return playsOnTV() ? "sound" : "quiet"
         case .filmEnd:
-            if new == number { lastFilm = .distantPast; endFilm(); changed() }
+            if new == number { lastFilm = .distantPast; endFilm(); draw() }
         case .bytes(let data, let from): film?.bytes.deliver(data, from: from)
-        case .want, .hold: break
+        case .want: break
         #if os(iOS)
         case .note: break
         #endif
@@ -179,8 +163,17 @@ final class PhotoFollower: ObservableObject {
         if isFilm { isFilm = false; prepare(false) }
     }
 
-    private func forget() { isRow = false; idleSince = nil; number = 0; ready = 0; step = 0; decoding += 1; photo = nil; original = nil; view = nil; endFilm() }
-    private func clear() { forget(); changed() }
+    private func forget() { isRow = false; isKept = false; idleSince = nil; number = 0; ready = 0; step = 0; decoding += 1; photo = nil; original = nil; view = nil; endFilm() }
+    private func reset() { forget(); draw() }
+
+    /// Nothing is open any more. The last photo stays, also after a video, which has a still picture of its own.
+    private func leave() {
+        guard !isKept else { return }
+        guard number != 0, !isRow, photo != nil else { return reset() }
+        let was = isFilm
+        endFilm(); idleSince = nil; isKept = true
+        if was { draw() }
+    }
 
     private func decode(_ data: Data, whole: Bool) {
         // The original comes on its own, much later. Neither it nor a copy of an earlier photo may land on the one open by then.
@@ -192,10 +185,7 @@ final class PhotoFollower: ObservableObject {
             }.value
             guard mine == number, whole || id == decoding, let photo else { return } // unreadable: keep what is showing
             if whole { original = photo } else { self.photo = photo; ready = mine }
-            if hold?.number == number { // a better copy of the held one
-                if whole { hold?.original = photo } else { hold?.photo = photo }
-                draw()
-            } else { changed() }
+            draw()
         }
     }
 
@@ -218,8 +208,8 @@ final class PhotoFollower: ObservableObject {
         Task {
             while isStale {
                 isStale = false
-                await drawOnce(quickly: shown.view != nil)
-                if shown.view != nil, !isStale { // once it rests, draw it properly
+                await drawOnce(quickly: view != nil)
+                if view != nil, !isStale { // once it rests, draw it properly
                     try? await Task.sleep(nanoseconds: 120_000_000)
                     if !isStale { await drawOnce(quickly: false) }
                 }
@@ -229,15 +219,15 @@ final class PhotoFollower: ObservableObject {
     }
 
     /// Whose photo should be on the TV now, or nil while that is still being read. Until then the TV keeps what it has.
-    private var due: Int? { hold?.number ?? (ready == number ? number : nil) }
+    private var due: Int? { ready == number ? number : nil }
 
     private func drawOnce(quickly: Bool) async {
         guard isOn, !isFilm, let mine = due else { return }
-        let now = shown, part = now.view, picture = part == nil ? now.photo : now.original ?? now.photo
+        let part = view, picture = part == nil ? photo : original ?? photo
         pictures += 1
         let id = pictures, step = step
         if let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part, quickly: quickly) }).value {
-            guard isOn, !isFilm, due == mine else { return } // another one is open by now
+            guard isOn, !isFilm, due == mine, (picture == nil) == (self.photo == nil) else { return } // another one is open by now
             still(id, copy); isLarge = false
             let now = Date().timeIntervalSince1970
             if sent.isEmpty, picture != nil { timing?.drawn = now - opened - (timing?.arrived ?? 0) }
@@ -246,7 +236,7 @@ final class PhotoFollower: ObservableObject {
             if isStale { return } // already something newer to draw
         }
         if !quickly, drawsLarge(), let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part, large: true) }).value {
-            guard isOn, !isFilm, !isStale else { return }
+            guard isOn, !isFilm, !isStale, due == mine else { return }
             still(id, copy); isLarge = true
         }
     }

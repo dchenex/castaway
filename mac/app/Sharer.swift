@@ -8,9 +8,9 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var isSharing = false
     @Published private(set) var status = "Starting…"
     /// Whether a TV shows something from this Mac right now, and if not, why.
-    enum Stage { case live, held, ready, noTV, off, problem }
+    enum Stage { case live, ready, noTV, off, problem }
     @Published private(set) var stage = Stage.off {
-        didSet { if stage != oldValue { NSApp?.dockTile.badgeLabel = stage == .live ? "TV" : stage == .held ? "Held" : nil } }
+        didSet { if stage != oldValue { NSApp?.dockTile.badgeLabel = stage == .live ? "TV" : nil } }
     }
     @Published private(set) var needsPermission = false
 
@@ -58,7 +58,6 @@ final class Sharer: NSObject, ObservableObject {
         // Photos never become video: the TV gets them as JPEG files, and the encoder rests.
         photos.still = { [weak self] id, copy in self?.feed?.server.sendStill(copy, id: id); self?.feed?.pause() }
         photos.uncover = { [weak self] in self?.feed?.server.showVideo() }
-        photos.hasTV = { [weak self] in (self?.feed?.server.viewerCount ?? 0) > 0 }
         photos.drawsLarge = { [weak self] in self?.feed?.server.drawsLarge == true }
         feed?.server.onReport = { [weak self] report in Task { @MainActor in self?.photos.report(report) } }
         photos.prepare = { [weak self] film in self?.feed?.video.setQuality(film ? .smooth : .sharp) }
@@ -104,12 +103,13 @@ final class Sharer: NSObject, ObservableObject {
         stream = nil
         feed?.pause()
         photos.stop(); isFollowing = false
+        photos.blacken()
         setSharing(false)
         if let old { Task { try? await old.stopCapture() } }
     }
 
-    /// Keeps the open photo on the TV, or lets go of it.
-    func hold(_ on: Bool) { photos.setHold(on); refresh() }
+    /// Makes the TV black until another photo is opened.
+    func clearTV() { photos.clearTV(); refresh() }
 
     /// Sends only the photo that is open in the browser. Nothing else on the Mac reaches the TV.
     func follow() {
@@ -196,17 +196,17 @@ final class Sharer: NSObject, ObservableObject {
         else if isFollowing {
             text = tvs == 0 ? "Send Castaway to your TV below, or open the address there."
                 : photos.isFilm ? "Playing this video on \(tvs) TV\(tvs == 1 ? "" : "s")."
-                : photos.isHeld ? "This photo stays on \(tvs == 1 ? "your TV" : "\(tvs) TVs"). Nothing else you open shows there until you let go."
                 : photos.isRow ? "Showing small photos on \(tvs) TV\(tvs == 1 ? "" : "s") while you browse."
-                : photos.photo != nil ? "Showing this photo on \(tvs) TV\(tvs == 1 ? "" : "s")." : "Your TV is connected and black. Open a photo or video in Google Photos."
+                : photos.isKept && photos.photo != nil ? "The last photo stays on \(tvs == 1 ? "your TV" : "\(tvs) TVs") until you open another."
+                : photos.photo != nil ? "Showing this photo on \(tvs) TV\(tvs == 1 ? "" : "s")." : "Your TV is black. Open a photo or video in Google Photos."
         }
         else if isSharing { text = tvs == 0 ? "Your screen is ready to show. Send Castaway to your TV below, or open the address there." : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
         else { text = tvs == 0 ? "Choose what to show below." : "Your TV is connected. Choose what to show." }
         if text != status { status = text }
-        let shows = isSharing || isFollowing && (photos.isFilm || photos.shown.photo != nil)
-        let current: Stage = (problem ?? photos.problem) != nil ? .problem : !isSharing && !isFollowing ? .off : tvs == 0 ? .noTV : photos.isHeld ? .held : shows ? .live : .ready
+        let shows = isSharing || isFollowing && (photos.isFilm || photos.photo != nil)
+        let current: Stage = (problem ?? photos.problem) != nil ? .problem : !isSharing && !isFollowing ? .off : tvs == 0 ? .noTV : shows ? .live : .ready
         if current != stage { stage = current }
-        keepAwake(isSharing || photos.shown.photo != nil || photos.isFilm)
+        keepAwake(isSharing || photos.photo != nil && (!photos.isKept || photos.isLinked) || photos.isFilm) // not for a photo someone forgot about
     }
 }
 
