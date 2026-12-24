@@ -19,7 +19,7 @@ canvas{display:none}
   var picture = 'data:image/png;base64,PICTURE';
   var clips = [CLIPS];
   // The last way draws the video into the page, which may keep the TV's video processing off it.
-  var ways = [['no colour labels, like 0.17', 0], ['some colour labels, like 0.18', 1], ['all colour labels, like 0.19', 2], ['video drawn into the page', 2, true]];
+  var ways = [['no colour labels', 0], ['some colour labels', 1], ['all colour labels', 2], ['video drawn into the page', 2, true]];
   var video = document.getElementById('video'), canvas = document.getElementById('canvas'), text = document.getElementById('text'), bands = document.getElementById('bands');
   for (var i = 0; i < 4; i++) {
     var top = i * 14.0625;

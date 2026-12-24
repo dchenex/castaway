@@ -19,13 +19,17 @@ final class PhotoFollower: ObservableObject {
     @Published private(set) var isRow = false
 
     /// How long the last change of photo took, in seconds since it was opened in the browser.
-    struct Timing { var ahead = false, arrived = 0.0, drawn = 0.0, onTV: Double?, sharp: Double?, behind: Double? }
+    struct Timing { var ahead = false, arrived = 0.0, drawn = 0.0, onTV: Double?, sharp: Double? }
     @Published private(set) var timing: Timing?
 
     /// Sends a picture to the TV, and returns when that was on this Mac's clock.
     var show: (CVPixelBuffer, CGImagePropertyOrientation, _ isNew: Bool) -> Double = { _, _, _ in 0 }
-    /// Sends a small copy ahead of picture `id`, or, without a copy, the time at which `show` sent it.
-    var still: (_ id: UInt32, _ copy: Data, _ time: Double?) -> Void = { _, _, _ in }
+    /// Covers the TV with a picture, as a JPEG file. A better copy may follow under the same `id`.
+    var still: (_ id: UInt32, _ copy: Data) -> Void = { _, _ in }
+    /// Takes that away once the TV has reached what `show` sent at `time`.
+    var uncover: (_ time: Double) -> Void = { _ in }
+    /// Whether a TV gains from pictures larger than 1080p.
+    var drawsLarge: () -> Bool = { false }
     /// Called before the first picture of a video, and again when photos are back.
     var prepare: (_ film: Bool) -> Void = { _ in }
     var sound: FilmPlayer.Sound = { _, _, _ in }
@@ -101,8 +105,10 @@ final class PhotoFollower: ObservableObject {
                 var isFirst = true
                 film = FilmPlayer(now, show: { [weak self] picture, orientation in
                     guard let self, self.isOn else { return }
+                    let starts = isFirst
                     if isFirst { isFirst = false; self.isFilm = true; self.prepare(true) }
-                    _ = self.show(picture, orientation, false)
+                    let time = self.show(picture, orientation, false)
+                    if starts { self.uncover(time) }
                 }, sound: sound)
             }
             film?.follow(now)
@@ -138,14 +144,14 @@ final class PhotoFollower: ObservableObject {
     }
 
     private var isDrawing = false, isStale = false
-    private var opened = 0.0, sent: [UInt32: Double] = [:], pictures: UInt32 = 0 // when, in seconds since 1970
+    private var opened = 0.0, sent: [UInt32: (time: Double, step: Int)] = [:], pictures: UInt32 = 0 // when, in seconds since 1970
 
-    /// What a TV says about a picture: that its small copy is up, or that the sharp one is.
+    /// What a TV says about a picture: after how many milliseconds it was up.
     func report(_ report: [String: Double]) {
         guard let id = report["id"].flatMap({ UInt32(exactly: $0) }), let sent = sent[id], timing != nil else { return }
-        if let still = report["still"], timing?.onTV == nil { timing?.onTV = sent - opened + still / 1000 }
-        if let sharp = report["sharp"], step > 1, timing?.sharp == nil { timing?.sharp = sent - opened + sharp / 1000 }
-        if let behind = report["behind"] { timing?.behind = behind / 1000 }
+        guard let still = report["still"] else { return }
+        if timing?.onTV == nil { timing?.onTV = sent.time - opened + still / 1000 }
+        if sent.step > 1, timing?.sharp == nil { timing?.sharp = sent.time - opened + still / 1000 }
     }
 
     /// Draws the latest state. While zooming, changes that arrive during a drawing are drawn together after it.
@@ -170,20 +176,25 @@ final class PhotoFollower: ObservableObject {
         guard isOn, !isFilm else { return }
         let picture = view == nil ? photo : original ?? photo, part = view
         pictures += 1
-        let id = pictures
-        if isNew, let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part) }).value {
+        let id = pictures, step = step
+        if let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part, quickly: quickly) }).value {
             guard isOn, !isFilm else { return }
-            still(id, copy, nil)
+            still(id, copy)
             let now = Date().timeIntervalSince1970
             if sent.isEmpty, picture != nil { timing?.drawn = now - opened - (timing?.arrived ?? 0) }
-            sent[id] = now
-            if sent.count > 50 { sent = [id: now] }
+            sent[id] = (now, step)
+            if sent.count > 50 { sent = [id: (now, step)] }
             if isStale { return } // already something newer to draw
         }
+        if !quickly, drawsLarge(), let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part, large: true) }).value {
+            guard isOn, !isFilm else { return }
+            still(id, copy)
+            if isStale { return }
+        }
+        // The projector app shows the video. Everywhere else it plays below the picture, out of sight.
         let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(picture, part: part, quickly: quickly) }.value
         guard let frame, isOn, !isFilm else { return }
-        let time = show(frame.buffer, .up, isNew && part == nil)
-        if isNew { still(id, Data(), time) }
+        _ = show(frame.buffer, .up, isNew && part == nil)
     }
 }
 

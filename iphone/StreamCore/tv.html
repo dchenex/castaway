@@ -59,7 +59,7 @@ p{max-width:75vw}
     if (managed) video.disableRemotePlayback = true; // required before a managed player will start
     video.src = URL.createObjectURL(source);
     source.addEventListener('sourceopen', feed);
-    fetch('/stream?code=' + encodeURIComponent(code) + '&max=' + max).then(function (r) {
+    fetch('/stream?code=' + encodeURIComponent(code) + '&max=' + max + '&px=' + Math.round(Math.max(screen.width, innerWidth) * (window.devicePixelRatio || 1))).then(function (r) {
       if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
@@ -106,24 +106,26 @@ p{max-width:75vw}
     else if (type === 6) picture(data);
   }
 
-  // A new photo arrives as a small copy first. It covers the video until the video has caught up.
-  var still = $('still'), shownId = 0, came = 0, until = Infinity, loading = false, next = null, lastReport = 0, lastSkip = 0;
+  // Photos cover the video, because TVs make video brighter and sharper than it is. Only a marker for a stream time takes them away:
+  // then a real video or a screen follows. The video below never stops, which keeps a TV's screen saver off.
+  var still = $('still'), shownId = 0, marked = 0, loading = false, next = null, lastReport = 0, lastSkip = 0;
   function picture(data) {
     var view = new DataView(data.buffer, data.byteOffset), id = view.getUint32(0);
-    if (data.length === 12) { if (id === shownId || (next && id === next.id) || loading === id) ends[id] = view.getFloat64(4); return; }
+    if (data.length === 12) { if (id === shownId || (next && id === next.id) || loading === id) { ends[id] = view.getFloat64(4); marked = Date.now(); } return; }
     next = { id: id, came: Date.now(), url: URL.createObjectURL(new Blob([data.subarray(12)], { type: 'image/jpeg' })) };
     if (loading === false) load();
   }
   var ends = {};
+  still.decoding = 'sync'; // no gap between two pictures
   function load() { // if they come faster than the TV can draw them, only the latest counts
     var one = next, image = new Image(); next = null; loading = one.id;
     image.onload = image.onerror = function (e) {
       loading = false;
       if (e.type === 'load') {
-        var old = still.src; still.src = one.url; still.style.display = 'block';
+        var old = still.src; still.src = one.url; still.style.display = 'block'; $('panel').className = 'off'; // also when the video cannot play
         if (old) URL.revokeObjectURL(old);
-        shownId = one.id; came = one.came; stats.stills = (stats.stills || 0) + 1;
-        if (Date.now() - lastReport > 250) { lastReport = Date.now(); report('id=' + one.id + '&still=' + (Date.now() - one.came)); }
+        shownId = one.id; stats.stills = (stats.stills || 0) + 1;
+        if (Date.now() - lastReport > 60) { lastReport = Date.now(); report('id=' + one.id + '&still=' + (Date.now() - one.came)); }
       }
       if (next) load(); else for (var id in ends) if (+id !== shownId) delete ends[id];
     };
@@ -133,13 +135,13 @@ p{max-width:75vw}
   function uncover() { still.style.display = 'none'; shownId = 0; }
   setInterval(function () {
     if (!shownId || loading !== false) return;
+    if (ends[shownId] === undefined) return; // stays
     var at = ends[shownId], b = video.buffered, end = b.length ? b.end(b.length - 1) : 0, now = Date.now();
-    if (at !== undefined && isFinite(at) && video.readyState >= 2 && video.currentTime > at + 0.15) {
-      report('id=' + shownId + '&sharp=' + (now - came) + '&behind=' + Math.round((end - video.currentTime) * 1000));
+    if (isFinite(at) && video.readyState >= 2 && video.currentTime > at + 0.15) {
       uncover();
-    } else if (at !== undefined && end > at + 0.1 && end - video.currentTime > 0.7 && now - lastSkip > 1500) {
+    } else if (end > at + 0.1 && end - video.currentTime > 0.7 && now - lastSkip > 1500) {
       lastSkip = now; jump(Math.max(at, end - 0.3)); // nobody sees the jump
-    } else if (now - came > 6000) uncover();
+    } else if (now - marked > 6000) uncover();
   }, 50);
 
   function feed() {

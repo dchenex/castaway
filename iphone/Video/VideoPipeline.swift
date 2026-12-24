@@ -111,12 +111,6 @@ final class VideoPipeline {
 
     private func encode(_ image: CVPixelBuffer, _ orientation: CGImagePropertyOrientation, _ time: CMTime) {
         guard server.viewerCount > 0, time > lastTime, let picture = prepare(image, orientation).flatMap(frame) else { return }
-        // Photos and screens come labelled sRGB. Asked for BT.709, the encoder would darken the middle greys to convert. TVs show
-        // both the same way, so the label changes instead, and every dot keeps its value.
-        let tone = CVBufferCopyAttachment(picture, kCVImageBufferTransferFunctionKey, nil) as? String
-        if tone == nil || tone == kCVImageBufferTransferFunction_sRGB as String {
-            CVBufferSetAttachment(picture, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
-        }
         let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
         if encoder == nil || encoderSize != (width, height) { openEncoder(width, height) }
         guard let encoder else { return }
@@ -196,8 +190,8 @@ final class VideoPipeline {
         set(kVTCompressionPropertyKey_AverageBitRate, quality.bitrate as CFNumber)
         set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 4 as CFNumber)
         // The colours follow BT.709. Said out loud, because some TVs take 4K without a word to be BT.2020.
+        // Not the transfer function: photos and screens come labelled sRGB, and the encoder would darken them to convert.
         set(kVTCompressionPropertyKey_ColorPrimaries, kCMFormatDescriptionColorPrimaries_ITU_R_709_2)
-        set(kVTCompressionPropertyKey_TransferFunction, kCMFormatDescriptionTransferFunction_ITU_R_709_2) // see encode
         set(kVTCompressionPropertyKey_YCbCrMatrix, kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2)
         VTCompressionSessionPrepareToEncodeFrames(session)
         encoder = session

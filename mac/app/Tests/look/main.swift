@@ -196,15 +196,15 @@ func checkColours() -> Bool {
         ("a photo", photo, 2),
         ("a screen", labelled(p709, kCVImageBufferTransferFunction_sRGB, m709, 0.2126, 0.0722), 2),
         ("an HD video", labelled(p709, t709, m709, 0.2126, 0.0722), 2),
-        ("a small video, BT.601", labelled(kCVImageBufferColorPrimaries_SMPTE_C, t709, kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114), .infinity), // only shown
-        ("a phone video, BT.2020 HLG", labelled(kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593), .infinity),
+        ("a small video, BT.601", labelled(kCVImageBufferColorPrimaries_SMPTE_C, t709, kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114), 2),
+        ("a phone video, BT.2020 HLG", labelled(kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593), 2),
     ]
     var good = true
     for (i, (name, picture, limit)) in kinds.enumerated() {
         let p = throughTheStream(picture, "colours-\(i)", port: 8640 + UInt16(i) * 5, seconds: 1).first
         let got = (0..<8).map { k in [mean(p.y, p.w, (k * 240 + 60) * p.w / 1920, p.h / 3, 100, 100), mean(p.cb, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50), mean(p.cr, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50)] }
         let off = zip(shades, got).map { s, g in zip(video(s, 0.2126, 0.0722), g).map { abs($0 - $1) }.max()! }.max()!
-        let said = inside.map { "\($0)" } ?? "nothing", bad = off > limit || said != "[1, 1, 1]"
+        let said = inside.map { "\($0)" } ?? "nothing", bad = off > limit || inside?.first != 1 || inside?.last != 1
         if bad { good = false }
         line("\(bad ? "FAIL" : limit == .infinity ? "note" : "ok") \(name): at most \(f(off)) off, stream says \(said). Got \(got.map { $0.map { f($0, 0) }.joined(separator: ",") }.joined(separator: " "))")
     }
