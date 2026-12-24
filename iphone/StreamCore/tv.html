@@ -22,14 +22,15 @@ p{max-width:75vw}
 (function () {
   'use strict';
   function $(id) { return document.getElementById(id); }
+  var from = 'your device'; // the app puts in what it runs on
   var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
-  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080;
+  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080, refused = false, version = null;
   // iPhones only have the "managed" kind of this player.
   var Player = window.MediaSource || window.ManagedMediaSource, managed = !window.MediaSource;
   try { if (Player.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
   var stats = window.stats = { seeks: 0, audioPlayed: 0, audioResyncs: 0, audioDropped: 0, segments: 0 };
 
-  function show(text) { $('panel').className = ''; $('status').textContent = text; }
+  function show(text) { if (shownId) return; $('panel').className = ''; $('status').textContent = text; }
 
   // The picture starts by itself. Browsers allow full screen and sound only after a press.
   function pressed() {
@@ -52,10 +53,21 @@ p{max-width:75vw}
     connect();
   }
 
+  // Encoders label the same kind of video in different ways, and some TVs refuse a label they do not know. What counts is in the video.
+  function open(label) {
+    var labels = [label, 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640028', 'avc1.4d0028'], why;
+    for (var i = 0; i < labels.length; i++) {
+      try { var made = source.addSourceBuffer('video/mp4; codecs="' + labels[i] + '"'); if (i) report('label=' + i); return made; }
+      catch (e) { why = why || e; if (e.name !== 'NotSupportedError') break; }
+    }
+    refused = true; report('refused=' + parseInt(label.slice(5), 16));
+    throw why;
+  }
+
   function connect() {
     var me = ++run;
     show('Connecting…');
-    source = new Player(); sb = null; codec = null; waiting = []; nextTime = 0; firstData = 0;
+    source = new Player(); sb = null; codec = null; waiting = []; nextTime = 0; firstData = 0; refused = false;
     if (managed) video.disableRemotePlayback = true; // required before a managed player will start
     video.src = URL.createObjectURL(source);
     source.addEventListener('sourceopen', feed);
@@ -63,8 +75,11 @@ p{max-width:75vw}
       if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
-      heard = Date.now();
-      show('Connected. Choose what to share on your device.');
+      var now = r.headers.get('X-Page'); // which page the app has
+      if (version && now && now !== version) return location.reload(); // the app was updated while this one was open
+      version = now; heard = Date.now();
+      show('Connected to ' + from + '. Choose what to share there.');
+      hidden();
       return read(r.body.getReader(), me);
     }).catch(function () { retry(me, 2000); });
   }
@@ -72,7 +87,7 @@ p{max-width:75vw}
     if (me !== run) return;
     run++; heard = 0; firstData = 0; uncover();
     video.removeAttribute('src'); video.load(); // do not leave an old picture up
-    if (delay === 2000) show('Waiting for the picture. Start sharing on your device.');
+    if (delay === 2000) show('Waiting for the picture from ' + from + '. Start sharing there.');
     setTimeout(connect, delay);
   }
 
@@ -101,7 +116,7 @@ p{max-width:75vw}
 
   function packet(type, data) {
     if (type === 1) codec = String.fromCharCode.apply(null, data);
-    else if (type === 2 || type === 3) { if (!firstData) firstData = Date.now(); waiting.push(data); feed(); }
+    else if (type === 2 || type === 3) { if (refused) return; if (!firstData) firstData = Date.now(); waiting.push(data); feed(); }
     else if (type === 4) sound(data);
     else if (type === 6) picture(data);
   }
@@ -131,7 +146,10 @@ p{max-width:75vw}
     };
     image.src = one.url;
   }
-  function report(text) { fetch('/report?code=' + encodeURIComponent(code) + '&' + text).catch(function () {}); }
+  // A TV may keep this page behind another one, where nobody sees it.
+  function hidden() { if (document.hidden !== undefined) report('hidden=' + (document.hidden ? 1 : 0)); }
+  document.addEventListener('visibilitychange', function () { if (heard) hidden(); });
+  function report(text) { fetch('/report?code=' + encodeURIComponent(code) + '&' + text + (/web0s/i.test(navigator.userAgent) ? '&lg=1' : '')).catch(function () {}); }
   function uncover() { still.style.display = 'none'; shownId = 0; }
   setInterval(function () {
     if (!shownId || loading !== false) return;
@@ -148,7 +166,7 @@ p{max-width:75vw}
     if (source.readyState !== 'open' || !codec) return;
     try {
       if (!sb) {
-        sb = source.addSourceBuffer('video/mp4; codecs="' + codec + '"');
+        sb = open(codec);
         sb.addEventListener('updateend', feed);
       }
       if (sb.updating) return;
@@ -156,7 +174,11 @@ p{max-width:75vw}
         return sb.remove(0, video.currentTime - 6); // keep the TV's memory small
       }
       if (waiting.length) { sb.appendBuffer(waiting.shift()); stats.segments++; }
-    } catch (e) { console.log('player', e.message); retry(run, 1000); }
+    } catch (e) {
+      console.log('player', e.message);
+      if (!refused) return retry(run, 1000);
+      waiting = []; firstData = 0; lower(); // if that is refused too, the small copies still show
+    }
   }
 
   // Some TVs claim to play 4K and then cannot. Ask for 1080p instead.
@@ -165,7 +187,7 @@ p{max-width:75vw}
     max = 1080; run++; setTimeout(connect, 200);
     return true;
   }
-  video.addEventListener('error', function () { if (video.error && firstData && !lower()) retry(run, 2000); });
+  video.addEventListener('error', function () { if (video.error && firstData) report('broken=' + video.error.code); if (video.error && firstData && !lower()) retry(run, 2000); });
   setInterval(function () {
     if (firstData && Date.now() - firstData > 10000 && video.readyState < 2 && !video.currentTime) lower();
   }, 1000);

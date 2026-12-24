@@ -62,13 +62,15 @@ async function show({ src, id, seq }, tab) {
 }
 
 // The row of small photos, drawn into a picture as large as the TV, so that every kind of TV can show it.
+// A phone makes it half as large, which is still what a TV's browser draws.
+const half = globalThis.isPhone ? 0.5 : 1;
 const small = new Map();
 function tiny(src, tab) {
   const key = identity(src);
   let one = small.get(key);
   if (!one) {
     one = {};
-    one.ready = photo(resize(src, 'w1360-h340'), tab).then(createImageBitmap).then((image) => { one.image = image; }, () => { if (small.get(key) === one) small.delete(key); });
+    one.ready = photo(resize(src, `w${1360 * half}-h${340 * half}`), tab).then(createImageBitmap).then((image) => { one.image = image; }, () => { if (small.get(key) === one) small.delete(key); });
   }
   small.delete(key); small.set(key, one);
   if (small.size > 400) small.delete(small.keys().next().value);
@@ -77,7 +79,7 @@ function tiny(src, tab) {
 async function strip({ row, at, marked, seq }, tab) {
   if (await (await toApp('/beat', seq)).text() === 'off') return;
   const things = row.map(({ src, ratio }) => ({ ratio, one: tiny(src, tab) })), all = Promise.all(things.map((t) => t.one.ready));
-  const W = 3840, H = 2160, tall = 340, gap = 24, top = H - tall - 70;
+  const W = 3840 * half, H = 2160 * half, tall = 340 * half, gap = 24 * half, top = H - tall - 70 * half;
   const draw = async (step) => {
     if (seq !== newest) return;
     const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d'), wide = things.map(({ ratio, one }) => Math.round(tall * (one.image ? one.image.width / one.image.height : ratio)));
@@ -88,15 +90,16 @@ async function strip({ row, at, marked, seq }, tab) {
       if (x < W && x + wide[i] > 0) {
         g.fillStyle = '#1c1c1c';
         if (one.image) g.drawImage(one.image, x, top, wide[i], tall); else g.fillRect(x, top, wide[i], tall);
-        if (marked && i === at) { g.strokeStyle = '#fff'; g.lineWidth = 10; g.strokeRect(x - 5, top - 5, wide[i] + 10, tall + 10); }
+        if (marked && i === at) { g.strokeStyle = '#fff'; g.lineWidth = 10 * half; g.strokeRect(x - 5 * half, top - 5 * half, wide[i] + 10 * half, tall + 10 * half); }
       }
       x += wide[i] + gap;
     });
     await pass(canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), seq, step, '&row');
   };
-  const slow = await Promise.race([all.then(() => false), pause(250).then(() => true)]);
-  if (slow) { await draw(1); await Promise.race([all, pause(5000)]); }
-  await draw(2);
+  const slow = await Promise.race([all.then(() => false), pause(globalThis.isPhone ? 60 : 250).then(() => true)]);
+  if (!slow) return draw(2);
+  await draw(1); // with what is there, so that the row keeps up with the scrolling. The rest follows, unless it has moved on by then
+  Promise.race([all, pause(5000)]).then(() => draw(2)).catch(() => {});
 }
 
 async function handle(message, tab) {

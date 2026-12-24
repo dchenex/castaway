@@ -58,9 +58,10 @@ enum PhotoRenderer {
         canvas.draw(image, in: CGRect(x: at.minX, y: Double(height) - at.maxY, width: at.width, height: at.height)) // counted from the bottom
     }
 
-    /// The picture for the TV as a JPEG file: in 1080p, which is what most TVs draw pages in, or `large` in 4K. `quickly` is for while zooming.
-    static func still(_ photo: Picture?, part: CGRect? = nil, large: Bool = false, quickly: Bool = false) -> Data? {
-        let share = large ? 1 : 2
+    /// The picture for the TV as a JPEG file: in 1080p, which is what most TVs draw pages in, `large` in 4K,
+    /// or `small` for photos that fly past. `quickly` is for while zooming.
+    static func still(_ photo: Picture?, part: CGRect? = nil, large: Bool = false, small: Bool = false, quickly: Bool = false) -> Data? {
+        let share = large ? 1 : small ? 4 : 2, quickly = quickly || small
         guard let canvas = CGContext(data: nil, width: width / share, height: height / share, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: layout) else { return nil }
         canvas.scaleBy(x: 1 / Double(share), y: 1 / Double(share))
         draw(photo, part, on: canvas, quickly ? .medium : .high)

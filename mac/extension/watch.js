@@ -78,9 +78,11 @@
   // While browsing the grid, the TV has a row of small photos along its bottom: those around the mouse, or in the middle.
   let mouse = null, stripKey = '', stripSeq = 0, stripAt = 0, drawing = false;
   document.addEventListener('mousemove', (e) => { mouse = [e.clientX, e.clientY]; }, { passive: true });
+  // A finger scrolls faster than a mouse, so there the TV gets a shorter row, more often.
+  const isTouched = matchMedia('(pointer: coarse)').matches;
   function strip() {
     if (photoIsOpen()) { stripKey = ''; stripSeq = 0; return; } // the photo takes its place
-    if (document.visibilityState === 'visible' && (drawing || Date.now() - stripAt < 250)) return;
+    if (document.visibilityState === 'visible' && (drawing || Date.now() - stripAt < (isTouched ? 90 : 250))) return;
     stripAt = Date.now();
     const tiles = new Map();
     if (document.visibilityState === 'visible') for (const a of document.querySelectorAll('a[href*="/photo/"]')) {
@@ -94,8 +96,8 @@
     }
     const under = mouse && seen.find(({ box }) => mouse[0] >= box.left && mouse[0] <= box.right && mouse[1] >= box.top && mouse[1] <= box.bottom);
     const off = ({ box }) => Math.hypot((box.left + box.right - innerWidth) / 2, (box.top + box.bottom - innerHeight) / 2);
-    const at = all.indexOf(under ?? seen.reduce((a, b) => off(b) < off(a) ? b : a)), first = Math.max(0, at - 14);
-    const row = all.slice(first, at + 15).map(({ src, id, ratio }) => ({ src, id, ratio })), key = row.map((t) => t.id).join() + at + !!under;
+    const at = all.indexOf(under ?? seen.reduce((a, b) => off(b) < off(a) ? b : a)), around = isTouched ? 8 : 14, first = Math.max(0, at - around);
+    const row = all.slice(first, at + around + 1).map(({ src, id, ratio }) => ({ src, id, ratio })), key = row.map((t) => t.id).join() + at + !!under;
     if (key === stripKey) return;
     stripKey = key; stripSeq = Date.now(); drawing = true;
     tell({ type: 'strip', row, at: at - first, marked: !!under, seq: stripSeq }).then(() => { drawing = false; });

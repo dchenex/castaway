@@ -4,13 +4,20 @@ import Network
 /// Takes photos from the browser extension. Listens on this Mac only. Websites cannot send anything: browsers
 /// always say who is calling, and ask first before a website may use the X-Seq header, which is never granted.
 final class PhotoLink: @unchecked Sendable {
+    #if os(iOS)
+    static let port: UInt16 = 47813 // not the Mac's, which an iPhone simulator would run into
+    #else
     static let port: UInt16 = 47811
+    #endif
     private static let caller = "chrome-extension://pleihpoamagchncdigngfdnaefdnbmml"
     private static let largest = 80_000_000
 
     enum Message: Sendable { 
         case photo(Data, step: Int, ahead: Bool, row: Bool), clear, beat(version: String?, isChromium: Bool)
         case view(CGRect?), film(Film), filmEnd, want, bytes(Data, from: Int64)
+        #if os(iOS)
+        case note(String) // what the extension in Safari says about itself
+        #endif
     }
 
     private let listener: NWListener, queue = DispatchQueue(label: "photo-link")
@@ -76,6 +83,9 @@ final class PhotoLink: @unchecked Sendable {
         case let path where path.hasPrefix("/bytes?from="):
             guard let from = Int64(path.dropFirst(12)) else { return .refuse }
             return .message(.bytes(body, from: from), number)
+        #if os(iOS)
+        case "/note": return .message(.note(String(decoding: body.prefix(6000), as: UTF8.self)), number)
+        #endif
         case "/clear": return .message(.clear, number)
         case "/beat": return .message(.beat(version: headers["x-version"], isChromium: headers["origin"] == caller), number)
         default: return .refuse
@@ -84,7 +94,10 @@ final class PhotoLink: @unchecked Sendable {
 
     /// Chrome gives our extension a fixed name. Firefox and Zen make one up for each person, or say "null".
     private static func isExtension(_ origin: String?) -> Bool {
-        origin == caller || origin == "null" || origin?.hasPrefix("moz-extension://") == true
+        #if os(iOS)
+        if origin?.hasPrefix("safari-web-extension://") == true { return true }
+        #endif
+        return origin == caller || origin == "null" || origin?.hasPrefix("moz-extension://") == true
     }
 
     private static func answer(_ connection: NWConnection, _ status: String, _ text: String) {

@@ -1,5 +1,9 @@
+#if os(macOS)
 import AppKit
+#endif
+import CoreMedia
 import ImageIO
+import SwiftUI
 
 /// Shows the photo that is open in the browser, and black when none is.
 @MainActor
@@ -30,11 +34,18 @@ final class PhotoFollower: ObservableObject {
     var uncover: (_ time: Double) -> Void = { _ in }
     /// Whether a TV gains from pictures larger than 1080p.
     var drawsLarge: () -> Bool = { false }
+    /// How long a picture must stay before the video below it follows, in steps of 50 ms. Making that holds up the next picture.
+    var rests = 0
     /// Called before the first picture of a video, and again when photos are back.
     var prepare: (_ film: Bool) -> Void = { _ in }
     var sound: FilmPlayer.Sound = { _, _, _ in }
     /// Whether a TV plays the sound of videos, so that the browser should not.
     var playsOnTV: () -> Bool = { false }
+
+    #if os(iOS)
+    /// What the extension in Safari reports about itself.
+    var noted: (String) -> Void = { _ in }
+    #endif
 
     private(set) var isOn = false
     private var link: PhotoLink?
@@ -70,6 +81,9 @@ final class PhotoFollower: ObservableObject {
             let old: Outdated? = version == BrowserExtension.version ? nil : isChromium ? .chromium : .firefox
             if old != outdated { outdated = old }
         }
+        #if os(iOS)
+        if case .note(let text) = message { noted(text); return "ok" }
+        #endif
         guard isOn else { return "off" }
         switch message {
         case .beat:
@@ -118,6 +132,9 @@ final class PhotoFollower: ObservableObject {
             if new == number { endFilm(); draw() }
         case .bytes(let data, let from): film?.bytes.deliver(data, from: from)
         case .want: break
+        #if os(iOS)
+        case .note: break
+        #endif
         }
         return "ok"
     }
@@ -192,6 +209,10 @@ final class PhotoFollower: ObservableObject {
             still(id, copy); isLarge = true
             if isStale { return }
         }
+        if rests > 0 {
+            if quickly { return }
+            for _ in 0..<rests { try? await Task.sleep(nanoseconds: 50_000_000); if isStale { return } }
+        }
         // The projector app shows the video. Everywhere else it plays below the picture, out of sight.
         let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(picture, part: part, quickly: quickly) }.value
         guard let frame, isOn, !isFilm else { return }
@@ -199,6 +220,9 @@ final class PhotoFollower: ObservableObject {
     }
 }
 
+#if os(iOS)
+enum BrowserExtension { static let version: String? = nil } // it comes with the app, so it is never older
+#else
 /// The browsers that can run the extension, and how it gets into them.
 enum BrowserExtension {
     static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Castaway Extension", isDirectory: true)
@@ -233,3 +257,4 @@ enum BrowserExtension {
     /// Keeps a copy that was saved earlier in step with this version of the app.
     static func refresh() { if FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) { try? saveForChromium() } }
 }
+#endif
