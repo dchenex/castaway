@@ -34,19 +34,19 @@
     catch { timers.forEach(clearInterval); return Promise.resolve(null); } // the extension was updated; this copy is done
   }
 
-  let id = null, shown = null; // `shown`: the photo that went to the TV before the page drew it
+  let id = null, shown = null, shownAt = 0, left = ''; // `shown`: the photo that went to the TV before the page drew it; `left`: the zoom of the one before
   function look() {
     const img = openPhoto(), src = img && address(img), now = openId();
     if (src && current && now === shown && identity(src) !== identity(current)) { // it is on the TV already
       current = src; shown = null;
       tell({ type: 'opened', src, id, seq });
     } else if (src ? !current || identity(src) !== identity(current) : current && !photoIsOpen()) {
-      current = src; seq = Date.now(); lastBeat = seq; id = now; view = 'whole';
+      current = src; seq = Date.now(); lastBeat = seq; id = now; view = 'whole'; shown = null;
       tell(src ? { type: 'show', src, id, seq } : { type: 'clear', seq });
     } else if (now && now !== id) { // the address changes before the picture does; it may be here already
-      id = now;
+      id = now; shown = null;
       const early = Date.now();
-      tell({ type: 'early', id, seq: early }).then((answer) => { if (answer === 'shown' && early > seq) { seq = early; view = 'whole'; shown = now; current ??= 'early'; } });
+      tell({ type: 'early', id, seq: early }).then((answer) => { if (answer === 'shown' && early > seq) { seq = early; left = view; view = 'whole'; shown = now; shownAt = early; current ??= 'early'; } });
     } else if (document.visibilityState === 'visible' && Date.now() - lastBeat > 2000) {
       lastBeat = Date.now();
       const asked = seq;
@@ -149,8 +149,11 @@
   }
   function follow() {
     if (!current || telling || playing) return;
+    // The TV may be ahead of the page, or the page of what the TV was told. A zoom belongs to neither of the other photos.
+    const img = openPhoto();
+    if (img && !shown && current !== 'early' && !current.startsWith('video:') && identity(address(img)) !== identity(current)) return;
     const now = photoIsOpen() && visiblePart();
-    if (!now || now === view) return;
+    if (!now || now === view || (shown && (now === left || Date.now() - shownAt < 1500))) return;
     view = now; telling = true;
     tell({ type: 'view', view: now, seq }).then(() => { telling = false; });
   }

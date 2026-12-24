@@ -13,7 +13,6 @@ p{max-width:75vw}
 #begin{position:fixed;bottom:6vh;left:50%;transform:translateX(-50%);font-size:3vh;z-index:1}
 </style></head>
 <body>
-<video id="video" muted playsinline></video>
 <img id="still" alt="">
 <div id="panel"><p id="status" role="status"></p></div>
 <button id="begin" autofocus>Press OK for full screen and sound</button>
@@ -23,8 +22,8 @@ p{max-width:75vw}
   'use strict';
   function $(id) { return document.getElementById(id); }
   var from = 'your device'; // the app puts in what it runs on
-  var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
-  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080, refused = false, version = null;
+  var video = null, code = location.pathname.slice(1), ctx = null, nextTime = 0;
+  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080, refused = false, covered = false, version = null;
   // iPhones only have the "managed" kind of this player.
   var Player = window.MediaSource || window.ManagedMediaSource, managed = !window.MediaSource;
   try { if (Player.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
@@ -66,13 +65,30 @@ p{max-width:75vw}
     throw why;
   }
 
+  // The video only exists while there is something to play. Some TVs change the whole screen while one plays, even a hidden one.
+  function play() {
+    keepOn(false);
+    video = document.createElement('video'); video.id = 'video'; video.muted = true;
+    video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
+    if (managed) video.disableRemotePlayback = true; // required before a managed player will start
+    video.addEventListener('error', failed);
+    source = new Player(); sb = null; firstData = Date.now(); nextTime = 0;
+    video.src = URL.createObjectURL(source);
+    source.addEventListener('sourceopen', feed);
+    document.body.insertBefore(video, $('still'));
+  }
+  function unplay() {
+    waiting = []; firstData = 0; refused = false; sb = null; source = null;
+    if (!video) return;
+    var old = video; video = null;
+    old.removeEventListener('error', failed);
+    old.removeAttribute('src'); old.load(); document.body.removeChild(old);
+  }
+
   function connect() {
     var me = ++run;
     show('Connecting…');
-    source = new Player(); sb = null; codec = null; waiting = []; nextTime = 0; firstData = 0; refused = false;
-    if (managed) video.disableRemotePlayback = true; // required before a managed player will start
-    video.src = URL.createObjectURL(source);
-    source.addEventListener('sourceopen', feed);
+    unplay(); codec = null; covered = false;
     fetch('/stream?code=' + encodeURIComponent(code) + '&max=' + max + '&px=' + Math.round(Math.max(screen.width, innerWidth) * (window.devicePixelRatio || 1))).then(function (r) {
       if (r.status === 403) { uncover(); show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
@@ -87,9 +103,9 @@ p{max-width:75vw}
   }
   function retry(me, delay) {
     if (me !== run) return;
-    run++; heard = 0; firstData = 0; back = 0;
+    run++; heard = 0; back = 0;
     if (shownId && !lost) lost = Date.now(); // the photo stays up while this lasts only a moment
-    video.removeAttribute('src'); video.load(); // do not leave an old picture up
+    unplay(); // do not leave an old picture up
     if (delay === 2000) show(waitingText());
     setTimeout(connect, delay);
   }
@@ -119,22 +135,22 @@ p{max-width:75vw}
 
   function packet(type, data) {
     if (type === 1) codec = String.fromCharCode.apply(null, data);
-    else if (type === 2 || type === 3) { if (refused) return; if (!firstData) firstData = Date.now(); waiting.push(data); feed(); }
+    else if (type === 2 || type === 3) { if (refused || covered) return; if (!video) play(); waiting.push(data); feed(); }
     else if (type === 4) sound(data);
     else if (type === 6) picture(data);
   }
 
-  // Photos cover the video, because TVs make video brighter and sharper than it is. Only a marker for a stream time takes them away:
-  // then a real video or a screen follows. The video below never stops, which keeps a TV's screen saver off.
-  var still = $('still'), shownId = 0, marked = 0, loading = false, next = null, lastReport = 0, lastSkip = 0;
+  // Photos are pictures, because TVs make video brighter and sharper than it is. One stays until an empty one comes, which says that
+  // a real video or a screen follows, and until that plays.
+  var still = $('still'), shownId = 0, marked = 0, loading = false, next = null, lastReport = 0;
   function picture(data) {
     var view = new DataView(data.buffer, data.byteOffset), id = view.getUint32(0);
-    if (data.length === 12) { if (id === shownId || (next && id === next.id) || loading === id) { ends[id] = view.getFloat64(4); marked = Date.now(); } return; }
-    lost = back = 0; delete ends[id];
+    covered = data.length > 12;
+    if (!covered) { marked = Date.now(); return; }
+    lost = back = marked = 0;
     next = { id: id, came: Date.now(), url: URL.createObjectURL(new Blob([data.subarray(12)], { type: 'image/jpeg' })) };
     if (loading === false) load();
   }
-  var ends = {};
   still.decoding = 'sync'; // no gap between two pictures
   function load() { // if they come faster than the TV can draw them, only the latest counts
     var one = next, image = new Image(); next = null; loading = one.id;
@@ -146,7 +162,8 @@ p{max-width:75vw}
         shownId = one.id; stats.stills = (stats.stills || 0) + 1;
         if (Date.now() - lastReport > 60) { lastReport = Date.now(); report('id=' + one.id + '&still=' + (Date.now() - one.came)); }
       }
-      if (next) load(); else for (var id in ends) if (+id !== shownId) delete ends[id];
+      if (next) load();
+      if (covered) { unplay(); keepOn(true); }
     };
     image.src = one.url;
   }
@@ -154,7 +171,18 @@ p{max-width:75vw}
   function hidden() { if (document.hidden !== undefined) report('hidden=' + (document.hidden ? 1 : 0)); }
   document.addEventListener('visibilitychange', function () { if (heard) hidden(); });
   function report(text) { fetch('/report?code=' + encodeURIComponent(code) + '&' + text + (/web0s/i.test(navigator.userAgent) ? '&lg=1' : '')).catch(function () {}); }
-  function uncover() { still.style.display = 'none'; shownId = 0; lost = back = 0; }
+  function playing() { return video && video.readyState >= 2 && !video.seeking && video.buffered.length && video.currentTime > video.buffered.start(0); }
+  function uncover() { still.style.display = 'none'; shownId = 0; lost = back = marked = 0; keepOn(false); }
+  // LG TVs start their screen saver over a page that plays nothing. So a small black clip, always the same, plays below a photo there.
+  var clip = null, black = 'data:video/mp4;base64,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KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsEAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsAAAAARQZvyeEPJlMCCP/61KoAAQsAAAAARQZoSeEPJlMCCP/61KoAAQsEAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsEAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsEAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsAAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsAAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsEAAAARQZvyeEPJlMCCP/61KoAAQsEAAAARQZoSeEPJlMCCP/61KoAAQsAAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsAAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsAAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsEAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsEAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsAAAAARQZvyeEPJlMCCP/61KoAAQsAAAAARQZoSeEPJlMCCP/61KoAAQsEAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsEAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsEAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsAAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsAAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsEAAAARQZvyeEPJlMCCP/61KoAAQsEAAAARQZoSeEPJlMCCP/61KoAAQsAAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsAAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsAAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsEAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsEAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsAAAAARQZvyeEPJlMCCP/61KoAAQsAAAAARQZoSeEPJlMCCP/61KoAAQsEAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsEAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsEAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsAAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsAAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsEAAAARQZvyeEPJlMCCP/61KoAAQsEAAAARQZoSeEPJlMCCP/61KoAAQsAAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsAAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsAAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsEAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsEAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsAAAAARQZvyeEPJlMCCP/61KoAAQsAAAAARQZoSeEPJlMCCP/61KoAAQsEAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCP/61KoAAQsEAAAARQZqyeEPJlMCCP/61KoAAQsEAAAARQZrSeEPJlMCCP/61KoAAQsEAAAARQZryeEPJlMCCP/61KoAAQsEAAAARQZsSeEPJlMCCP/61KoAAQsAAAAARQZsyeEPJlMCCP/61KoAAQsAAAAARQZtSeEPJlMCCP/61KoAAQsEAAAARQZtyeEPJlMCCP/61KoAAQsAAAAARQZuSeEPJlMCCP/61KoAAQsAAAAARQZuyeEPJlMCCP/61KoAAQsEAAAARQZvSeEPJlMCCP/61KoAAQsEAAAARQZvyeEPJlMCCP/61KoAAQsEAAAARQZoSeEPJlMCCP/61KoAAQsAAAAARQZoyeEPJlMCCP/61KoAAQsAAAAARQZpSeEPJlMCCP/61KoAAQsEAAAARQZpyeEPJlMCCP/61KoAAQsAAAAARQZqSeEPJlMCCH/6qVQAAhYAAAAAQQZqyeEPJlMCH//6plgACBw==';
+  function keepOn(on) {
+    if (on === !!clip || !/web0s/i.test(navigator.userAgent)) return;
+    if (!on) { clip.removeAttribute('src'); clip.load(); document.body.removeChild(clip); clip = null; return; }
+    clip = document.createElement('video'); clip.id = 'clip'; clip.muted = clip.loop = true;
+    clip.setAttribute('muted', ''); clip.setAttribute('playsinline', '');
+    clip.src = black; document.body.insertBefore(clip, still);
+    var p = clip.play(); if (p && p.catch) p.catch(function () {});
+  }
   // The app sends the photo again as soon as this page is back. If none comes, it has another one or none, and nobody knows which.
   var lost = 0, back = 0;
   setInterval(function () {
@@ -163,18 +191,12 @@ p{max-width:75vw}
     uncover(); show(isBack ? connected() : waitingText());
   }, 250);
   setInterval(function () {
-    if (!shownId || loading !== false) return;
-    if (ends[shownId] === undefined) return; // stays
-    var at = ends[shownId], b = video.buffered, end = b.length ? b.end(b.length - 1) : 0, now = Date.now();
-    if (isFinite(at) && video.readyState >= 2 && video.currentTime > at + 0.15) {
-      uncover();
-    } else if (end > at + 0.1 && end - video.currentTime > 0.7 && now - lastSkip > 1500) {
-      lastSkip = now; jump(Math.max(at, end - 0.3)); // nobody sees the jump
-    } else if (now - marked > 6000) uncover();
+    if (!shownId || covered || loading !== false) return;
+    if (playing() || (marked && Date.now() - marked > 6000)) uncover();
   }, 50);
 
   function feed() {
-    if (source.readyState !== 'open' || !codec) return;
+    if (!source || source.readyState !== 'open' || !codec) return;
     try {
       if (!sb) {
         sb = open(codec);
@@ -198,9 +220,9 @@ p{max-width:75vw}
     max = 1080; run++; setTimeout(connect, 200);
     return true;
   }
-  video.addEventListener('error', function () { if (video.error && firstData) report('broken=' + video.error.code); if (video.error && firstData && !lower()) retry(run, 2000); });
+  function failed() { if (!video || !video.error) return; report('broken=' + video.error.code); if (!lower()) retry(run, 2000); }
   setInterval(function () {
-    if (firstData && Date.now() - firstData > 10000 && video.readyState < 2 && !video.currentTime) lower();
+    if (video && firstData && Date.now() - firstData > 10000 && video.readyState < 2 && !video.currentTime) lower();
   }, 1000);
 
   // The device sends something every second. Silence means it slept or left the network.
@@ -215,8 +237,8 @@ p{max-width:75vw}
 
   // Stay close to live: jump if far behind, play slightly fast if a little behind.
   setInterval(function () {
-    var b = video.buffered;
-    if (!b.length) return;
+    var b = video && video.buffered;
+    if (!b || !b.length) return;
     var start = b.start(b.length - 1), end = b.end(b.length - 1), behind = end - video.currentTime;
     if (video.currentTime < start || behind > 1.2) { jump(Math.max(start, end - 0.15)); video.playbackRate = 1; }
     else if (behind > 0.6) video.playbackRate = 1.1;
@@ -228,7 +250,7 @@ p{max-width:75vw}
 
   // Sound: 8-byte time, 4-byte rate, then 16-bit stereo samples.
   function sound(data) {
-    if (!ctx || video.readyState < 2) return;
+    if (!ctx || !video || video.readyState < 2) return;
     var view = new DataView(data.buffer, data.byteOffset), rate = view.getUint32(8), n = (data.length - 12) >> 2;
     if (!n) return;
     var when = ctx.currentTime + view.getFloat64(0) - video.currentTime;

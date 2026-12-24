@@ -33,6 +33,8 @@ final class PhotoShow: ObservableObject {
     let notes = TestNotes()
     /// Why the TV shows nothing, or no videos, if that is so.
     @Published private(set) var trouble: String?
+    /// Whether a projector runs our app from before version 3, which cannot show photos any more.
+    @Published private(set) var hasOldApp = false
     private var noted = "", wasLarge = false
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
@@ -105,6 +107,7 @@ final class PhotoShow: ObservableObject {
             if viewers != server.viewerCount { viewers = server.viewerCount }
             watch()
             if isHolding != holds { isHolding = holds }
+            if hasOldApp != server.hasOldApp { hasOldApp = server.hasOldApp; if hasOldApp { notes.add("A projector has the old Castaway app") } }
             if wasLarge != server.drawsLarge { wasLarge = server.drawsLarge; if wasLarge, isOn { draw() } } // a TV that draws in 4K joined
             return
         }
@@ -159,7 +162,7 @@ final class PhotoShow: ObservableObject {
     func sleep() {
         video?.stop(); server?.stop()
         video = nil; server = nil; viewers = 0; attempts = 0
-        isHeld = false; isHolding = false // nothing keeps it for a TV that comes back
+        isHeld = false; isHolding = false; hasOldApp = false // nothing keeps it for a TV that comes back
     }
 
     /// The address on the TV ends in a new code.
@@ -244,6 +247,7 @@ final class PhotoShow: ObservableObject {
     private func send(_ copy: Data, again: Bool = false) {
         if !again { pictures += 1; if sent.count > 30 { sent = [:] }; sent[pictures] = changed }
         server?.sendStill(copy, id: pictures)
+        video?.pause() // photos never become video
     }
 
     /// Sends the latest state to the TV. A whole photo is ready by then and goes at once, whatever is still being drawn.

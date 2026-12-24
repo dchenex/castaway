@@ -58,19 +58,17 @@ final class SafariShow: ObservableObject {
             photos.again()
             return true
         }
-        photos.show = { [weak self, weak photos] picture, orientation, isNew in
-            let time = CMClockGetTime(CMClockGetHostTimeClock())
-            guard let self, !self.show.isInFront, !self.show.holdsOwn else { return time.seconds }
-            self.show.video?.capture(picture, orientation: orientation, time: time, now: photos?.isFilm == false, whole: isNew)
-            return time.seconds
+        photos.show = { [weak self] picture, orientation in
+            guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
+            show.video?.resume()
+            show.server?.showVideo() // does nothing unless a photo is up, such as one of the app's own
+            show.video?.capture(picture, orientation: orientation, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }
+        // Photos never become video: the TV gets them as JPEG files, and the encoder rests.
         photos.still = { [weak self] id, copy in
             guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
             show.server?.sendStill(copy, id: id)
-        }
-        photos.uncover = { [weak self] time in
-            guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
-            show.server?.showVideo(from: show.video?.streamTime(time) ?? .infinity)
+            show.video?.pause()
         }
         photos.drawsLarge = { [weak self] in self?.show.server?.drawsLarge == true }
         photos.prepare = { [weak self] film in

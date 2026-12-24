@@ -68,6 +68,7 @@ struct ContentView: View {
             else if show.viewers > 0, show.isHolding { ("Held on your TV", "It stays there while you look around.", "pin.fill", true) }
             else if show.viewers > 0, let showing = safari.showing { ("On your TV now", "\(showing) from Safari", "dot.radiowaves.left.and.right", true) }
             else if show.viewers > 0 { ("Nothing on your TV", "It is connected. Choose what to show.", "tv", false) }
+            else if show.hasOldApp { ("Update your projector's app", "It cannot show photos from this version. On the projector, install Castaway again from your Mac.", "exclamationmark.triangle.fill", false) }
             else { ("No TV connected", "Open Castaway on your TV below.", "tv.slash", false) }
         return HStack(spacing: 12) {
             Image(systemName: look.symbol).font(.title).frame(width: 40)

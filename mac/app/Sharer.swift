@@ -50,13 +50,14 @@ final class Sharer: NSObject, ObservableObject {
         UserDefaults.standard.removeObject(forKey: "googleClient") // left by version 0.6
         UserDefaults.standard.removeObject(forKey: "sharpest") // and by 0.15
         BrowserExtension.refresh()
-        photos.show = { [weak self] picture, orientation, isNew in
+        photos.show = { [weak self] picture, orientation in
             let time = CMClockGetTime(CMClockGetHostTimeClock())
-            self?.feed?.video.capture(picture, orientation: orientation, time: time, now: self?.photos.isFilm == false, whole: isNew)
-            return time.seconds
+            self?.feed?.resume()
+            self?.feed?.video.capture(picture, orientation: orientation, time: time)
         }
-        photos.still = { [weak self] id, copy in self?.feed?.server.sendStill(copy, id: id) }
-        photos.uncover = { [weak self] time in self?.feed?.showVideo(from: time) }
+        // Photos never become video: the TV gets them as JPEG files, and the encoder rests.
+        photos.still = { [weak self] id, copy in self?.feed?.server.sendStill(copy, id: id); self?.feed?.pause() }
+        photos.uncover = { [weak self] in self?.feed?.server.showVideo() }
         photos.hasTV = { [weak self] in (self?.feed?.server.viewerCount ?? 0) > 0 }
         photos.drawsLarge = { [weak self] in self?.feed?.server.drawsLarge == true }
         feed?.server.onReport = { [weak self] report in Task { @MainActor in self?.photos.report(report) } }
@@ -149,7 +150,7 @@ final class Sharer: NSObject, ObservableObject {
             feed.resume()
             stream = new
             try await new.startCapture()
-            feed.showVideo(from: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+            feed.server.showVideo()
             problem = nil; needsPermission = false
             setSharing(true)
         } catch {
@@ -191,6 +192,7 @@ final class Sharer: NSObject, ObservableObject {
         let tvs = feed?.server.viewerCount ?? 0
         let text: String
         if let problem = problem ?? photos.problem { text = problem }
+        else if tvs == 0, feed?.server.hasOldApp == true { text = "Your projector needs the new Castaway app. Install it again there, as shown under Projector, Chromecast or Google TV." }
         else if isFollowing {
             text = tvs == 0 ? "Send Castaway to your TV below, or open the address there."
                 : photos.isFilm ? "Playing this video on \(tvs) TV\(tvs == 1 ? "" : "s")."
@@ -240,8 +242,6 @@ final class Feed: NSObject, SCStreamOutput {
 
     func pause() { video.pause() }
     func resume() { video.resume() }
-    /// Takes a photo off the TV once the TV has reached this time on the Mac's clock.
-    func showVideo(from time: Double) { server.showVideo(from: video.streamTime(time) ?? .infinity) }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         switch type {
