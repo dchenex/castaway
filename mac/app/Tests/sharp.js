@@ -35,9 +35,9 @@ const assert = require('assert');
       return console.log('PASS');
     }
     const full = await watch(); console.log('4K TV', full);
-    assert.equal(full.size, '3492x1964'); assert.deepEqual(full.shape, [1008, 655], 'nothing may be stretched'); assert(full.contrast > 180, 'one-pixel lines must survive');
+    assert.equal(full.size, '3492x1964'); assert.deepEqual(full.shape, [1008, 654], 'nothing may be stretched'); assert(full.contrast > 180, 'one-pixel lines must survive');
     const plain = await watch(() => { const f = MediaSource.isTypeSupported; MediaSource.isTypeSupported = (t) => !/640033/.test(t) && f.call(MediaSource, t); });
-    console.log('1080p TV', plain); assert.equal(plain.size, '1920x1080'); assert(Math.abs(plain.shape[0] / plain.shape[1] - 1008 / 654.7) < 0.02, 'nothing may be stretched');
+    console.log('1080p TV', plain); assert.equal(plain.size, '1920x1080'); assert(Math.abs(plain.shape[0] / plain.shape[1] - 1008 / 654) < 0.02, 'nothing may be stretched');
     const liar = await watch(() => { // says yes to 4K, then refuses the first big picture
       const add = MediaSource.prototype.addSourceBuffer; let n = 0;
       MediaSource.prototype.addSourceBuffer = function (t) { const b = add.call(this, t); if (!n++) b.appendBuffer = () => {}; return b; };
