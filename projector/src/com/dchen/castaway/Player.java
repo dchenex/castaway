@@ -16,7 +16,9 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -29,8 +31,8 @@ final class Player extends Thread {
         /** Called before the first picture of a new size. The player waits for `ready`, so nothing is ever drawn stretched. */
         void onSize(int width, int height, Runnable ready);
         void onPicture();
-        /** A photo, as a JPEG file, that covers the video until `onVideo`. */
-        void onPhoto(int id, byte[] file);
+        /** A photo has come. It replaces the video until `onVideo`. */
+        void onPhoto();
         /** The video has reached what should be seen instead of the photo. */
         void onVideo();
         void onWaiting();
@@ -46,6 +48,7 @@ final class Player extends Thread {
     private final String address, code;
     private final Surface surface;
     private final Listener listener;
+    private final Pictures pictures;
     private final int pixels;
     private volatile boolean stopped;
     private volatile HttpURLConnection connection;
@@ -61,9 +64,15 @@ final class Player extends Thread {
     private volatile double videoFrom = Double.NaN; // the stream time at which the video takes over from the photo
     private long markedAt;
 
-    Player(String address, String code, Surface surface, int pixels, Listener listener) {
+    // While a photo is showing, it has the video chip for itself. The video since its last complete frame is kept for later.
+    private boolean holding;
+    private byte[] heldSetup;
+    private final List<byte[]> held = new ArrayList<>();
+    private long heldBytes;
+
+    Player(String address, String code, Surface surface, Pictures pictures, int pixels, Listener listener) {
         super("player");
-        this.address = address; this.code = code; this.surface = surface; this.pixels = pixels; this.listener = listener;
+        this.address = address; this.code = code; this.surface = surface; this.pictures = pictures; this.pixels = pixels; this.listener = listener;
         maxHeight = decoderFor(3840, 2160) != null ? 2160 : 1080;
     }
 
@@ -122,12 +131,14 @@ final class Player extends Thread {
             byte[] data = new byte[size];
             in.readFully(data);
             if (broken) throw new IOException("decoder failed");
-            if (type == SETUP) setUp(data);
+            if (type == SETUP && holding) { heldSetup = data; held.clear(); heldBytes = 0; } // a complete frame follows
+            else if (type == VIDEO && holding) hold(data);
+            else if (type == SETUP) setUp(data);
             else if (type == VIDEO) show(data);
             else if (type == AUDIO) sound(data);
             else if (type == PHOTO) photo(data);
             // The Mac sends something every second, so this also gets a turn when the video does not come.
-            if (!Double.isNaN(videoFrom) && System.nanoTime() - markedAt > (Double.isInfinite(videoFrom) ? 1 : 6) * 1_000_000_000L) reveal();
+            if (!Double.isNaN(videoFrom) && System.nanoTime() - markedAt > 6_000_000_000L) reveal();
         }
     }
 
@@ -136,12 +147,27 @@ final class Player extends Thread {
     private void photo(byte[] data) throws IOException {
         if (data.length < 12) throw new IOException("bad photo");
         if (data.length == 12) {
+            if (!holding) return;
+            double from = Double.longBitsToDouble((long) i32(data, 4) << 32 | i32(data, 8) & 0xFFFFFFFFL);
+            pictures.release();
+            holding = false;
             markedAt = System.nanoTime();
-            videoFrom = Double.longBitsToDouble((long) i32(data, 4) << 32 | i32(data, 8) & 0xFFFFFFFFL);
+            videoFrom = Double.isInfinite(from) ? 0 : from; // infinite when the Mac can't tell
+            if (heldSetup != null) setUp(heldSetup);
+            for (byte[] frame : held) show(frame);
+            heldSetup = null; held.clear(); heldBytes = 0;
         } else {
             videoFrom = Double.NaN;
-            listener.onPhoto(i32(data, 0), Arrays.copyOfRange(data, 12, data.length));
+            if (!holding) { closeDecoder(); firstVideo = 0; shown = false; holding = true; }
+            listener.onPhoto();
+            pictures.offer(Arrays.copyOfRange(data, 12, data.length), i32(data, 0));
         }
+    }
+
+    private void hold(byte[] data) {
+        if (heldSetup == null) return; // useless without a complete frame before it
+        held.add(data); heldBytes += data.length;
+        if (heldBytes > 40_000_000) { heldSetup = null; held.clear(); heldBytes = 0; }
     }
 
     private void reveal() { videoFrom = Double.NaN; listener.onVideo(); }
@@ -234,8 +260,10 @@ final class Player extends Thread {
                     listener.onSize(width, height, ready::countDown);
                     if (!ready.await(2, TimeUnit.SECONDS)) Log.w(TAG, "the screen did not get ready");
                 } else if (slot >= 0) {
-                    codec.releaseOutputBuffer(slot, true); // a buffer drawn on the screen may report size 0
-                    if (info.presentationTimeUs / 1e6 >= videoFrom - 0.001) reveal(); // never while videoFrom is NaN
+                    boolean old = info.presentationTimeUs / 1e6 < videoFrom - 0.001; // false while videoFrom is NaN
+                    codec.releaseOutputBuffer(slot, !old); // a buffer drawn on the screen may report size 0
+                    if (old) continue;
+                    if (!Double.isNaN(videoFrom)) reveal();
                     if (!shown) {
                         shown = true;
                         Log.i(TAG, "showing " + width + "x" + height);
@@ -302,6 +330,8 @@ final class Player extends Thread {
     private void closeAll() {
         interrupted(); // so that waiting for the decoder still works while stopping
         closeDecoder(); closeSound();
+        pictures.release();
+        holding = false; heldSetup = null; held.clear(); heldBytes = 0;
         if (connection != null) connection.disconnect();
         broken = false; shown = false; firstVideo = 0; videoFrom = Double.NaN;
     }

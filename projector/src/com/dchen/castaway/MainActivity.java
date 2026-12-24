@@ -24,11 +24,11 @@ import android.widget.TextView;
 import java.util.List;
 
 /** One screen: finds the Mac, asks for its code the first time, then shows its picture. */
-public final class MainActivity extends Activity implements SurfaceHolder.Callback, Player.Listener {
+public final class MainActivity extends Activity implements SurfaceHolder.Callback, Player.Listener, Pictures.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences saved;
     private FrameLayout root;
-    private SurfaceView screen;
+    private SurfaceView screen, layer;
     private Pictures pictures;
     private View cover;
     private LinearLayout panel, choices;
@@ -36,7 +36,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private Player player;
     private Thread search;
-    private boolean hasSurface, described, hasPhoto, asVideo; // asVideo: photos too, to compare
+    private boolean hasSurface, described, hasPhoto, drawn, wantsDrawn; // drawn: by the app, not by the video chip
     private String address, code, typed = "";
     private int pictureWidth, pictureHeight, photoWidth, photoHeight;
 
@@ -45,14 +45,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         saved = getSharedPreferences("mac", MODE_PRIVATE);
         address = saved.getString("address", null);
         code = saved.getString("code", null);
-        asVideo = saved.getBoolean("asVideo", false);
+        wantsDrawn = saved.getBoolean("drawn", false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         useSharpestMode(this);
         build();
         openLink(getIntent());
     }
-
-    @Override protected void onDestroy() { pictures.finish(); super.onDestroy(); }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -102,7 +100,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void halt() {
         if (search != null) { search.interrupt(); search = null; }
-        if (player != null) { player.finish(); player = null; }
+        if (pictures != null) pictures.finish(); // first, because the player waits for it
+        if (player != null) { player.finish(); player = null; pictures = null; }
         dropPhoto();
     }
 
@@ -112,7 +111,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (address == null) { look(); return; }
         if (code == null) { askForCode(""); return; }
         say("Connecting to your Mac…", address);
-        player = new Player(address, code, screen.getHolder().getSurface(), getWindowManager().getDefaultDisplay().getMode().getPhysicalWidth(), this);
+        pictures = new Pictures(layer, screen.getHolder().getSurface(), wantsDrawn, this);
+        pictures.start();
+        player = new Player(address, code, screen.getHolder().getSurface(), pictures, getWindowManager().getDefaultDisplay().getMode().getPhysicalWidth(), this);
         player.start();
     }
 
@@ -165,41 +166,38 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         fromPlayer(() -> {
             pictureWidth = width; pictureHeight = height;
             if (!fit()) { ready.run(); return; }
-            if (!showsPhoto()) cover.setVisibility(View.VISIBLE);
+            if (!hasPhoto || !drawn) cover.setVisibility(View.VISIBLE);
             main.postDelayed(ready, 100); // a few frames, for the new shape to reach the screen
         });
     }
 
     @Override public void onPicture() {
         fromPlayer(() -> {
-            if (!showsPhoto()) panel.setVisibility(View.GONE); // else once the photo is there
-            main.postDelayed(() -> cover.setVisibility(View.GONE), 100);
-            if (!showsPhoto()) describeOnce();
-        });
-    }
-
-    @Override public void onPhoto(int id, byte[] file) {
-        fromPlayer(() -> {
-            hasPhoto = true;
-            pictures.offer(file, id);
-            pictures.show(showsPhoto());
-        });
-    }
-
-    private void onDrawn(int id, int width, int height, long took) {
-        fromPlayer(() -> {
-            photoWidth = width; photoHeight = height;
-            if (!showsPhoto()) return;
-            if (took < 10_000) player.report(id, took); // not when it is drawn again later
+            if (hasPhoto) return;
             panel.setVisibility(View.GONE);
+            main.postDelayed(() -> cover.setVisibility(View.GONE), 100);
+            describeOnce();
+        });
+    }
+
+    @Override public void onPhoto() { fromPlayer(() -> hasPhoto = true); }
+    @Override public void onNeedsLayer() { fromPlayer(() -> layer.setVisibility(View.VISIBLE)); }
+
+    @Override public void onShown(int id, int width, int height, boolean wasDrawn, long took) {
+        fromPlayer(() -> {
+            if (!hasPhoto) return;
+            photoWidth = width; photoHeight = height; drawn = wasDrawn;
+            layer.setVisibility(drawn ? View.VISIBLE : View.GONE);
+            if (took < 10_000) player.report(id, took); // not when it is shown again later
+            panel.setVisibility(View.GONE);
+            main.postDelayed(() -> cover.setVisibility(View.GONE), 100);
             describeOnce();
         });
     }
 
     @Override public void onVideo() { fromPlayer(this::dropPhoto); }
 
-    private boolean showsPhoto() { return hasPhoto && !asVideo; }
-    private void dropPhoto() { hasPhoto = false; pictures.show(false); }
+    private void dropPhoto() { hasPhoto = false; drawn = false; layer.setVisibility(View.GONE); }
 
     /** Not at every switch between photos and videos. */
     private void describeOnce() { if (!described) describe(); described = true; }
@@ -234,10 +232,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         root.addView(screen, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) root.post(this::fit); });
 
-        SurfaceView photos = new SurfaceView(this);
-        root.addView(photos, wide(this));
-        pictures = new Pictures(photos, this::onDrawn);
-        pictures.start();
+        layer = new SurfaceView(this);
+        Pictures.prepare(layer);
+        root.addView(layer, wide(this));
 
         cover = new View(this);
         cover.setBackgroundColor(Color.BLACK);
@@ -318,10 +315,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
         if (panel.getVisibility() == View.GONE && hasPhoto && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
             if (event.getRepeatCount() > 0) return true;
-            asVideo = !asVideo;
-            saved.edit().putBoolean("asVideo", asVideo).apply();
-            pictures.show(showsPhoto());
-            describe();
+            wantsDrawn = !wantsDrawn;
+            saved.edit().putBoolean("drawn", wantsDrawn).apply();
+            described = false; // says which way it is once it shows
+            pictures.setDrawn(wantsDrawn);
             return true;
         }
         return super.onKeyDown(key, event);
@@ -333,11 +330,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void describe() {
         Display.Mode mode = getWindowManager().getDefaultDisplay().getMode();
-        String what = showsPhoto() ? "Photo as a picture, " + photoWidth + " × " + photoHeight
-            : (hasPhoto ? "Photo as video, " : "Video, ") + pictureWidth + " × " + pictureHeight;
+        String what = !hasPhoto ? "Video, " + pictureWidth + " × " + pictureHeight
+            : (drawn ? "Way B: photo drawn by the app" : "Way A: photo as one uncompressed 4K frame") + ", from " + photoWidth + " × " + photoHeight;
         String text = what + ", projector output " + mode.getPhysicalWidth() + " × " + mode.getPhysicalHeight();
         Log.i("Castaway", text);
-        note.setText(text + (hasPhoto ? "\nUp or down: show photos as " + (asVideo ? "pictures" : "video") : "") + "\nPress OK now for the 4K check");
+        note.setText(text + (!hasPhoto ? "" : drawn && !wantsDrawn ? "\nWay A, one uncompressed 4K frame, does not work here" : "\nUp or down: compare way A with way B") + "\nPress OK now for the 4K check");
         note.setVisibility(View.VISIBLE);
         main.removeCallbacks(hideNote);
         main.postDelayed(hideNote, 8000);

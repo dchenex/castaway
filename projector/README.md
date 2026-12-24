@@ -16,8 +16,9 @@ or fee.
 Open **Castaway** on the projector. It finds the Mac by itself and asks for the four-digit
 code once. Press OK while a picture is showing to see its size and the output size.
 
-Photos are drawn as pictures on a 4K layer above the video, because TVs process video and make it look different.
-Press up or down to compare with the same photo as video.
+The Chromecast with Google TV shows only video in 4K, so a photo is sent to its video chip as one frame that is not
+compressed at all (`RawFrame.java`). Press up or down to compare that with the photo drawn by the app, which this
+Chromecast shrinks to 1080p. Devices whose video chip refuses the frame get the drawn photo.
 
 `castaway://192.168.1.20:8080/4821` opens the app straight to a Mac.
 
