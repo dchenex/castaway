@@ -5,7 +5,8 @@
 #   iphone/install.sh check    only see whether it compiles, without an account or an iPhone
 set -euo pipefail
 cd "$(dirname "$0")"
-build() { xcodebuild -project ScreenToTV.xcodeproj -scheme ScreenToTV -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build "$@" build > build.log 2>&1 \
+TO=generic/platform=iOS
+build() { xcodebuild -project ScreenToTV.xcodeproj -scheme ScreenToTV -configuration Release -destination "$TO" -derivedDataPath build "$@" build > build.log 2>&1 \
   || { grep -E 'error:' build.log | sort -u || tail -40 build.log; echo "FAILED. Full log: $PWD/build.log"; exit 1; }; }
 if [ "${1:-}" = check ]; then
   build CODE_SIGNING_ALLOWED=NO; grep -E 'warning:' build.log | sort -u | head -30 || true
@@ -18,10 +19,16 @@ fi
 TEAM=${TEAM:-$(defaults read com.apple.dt.Xcode 2>/dev/null | sed -nE 's/^ *teamID = "?([A-Z0-9]{10})"?;.*/\1/p' | sort -u | head -1)}
 [ -n "$TEAM" ] || { echo "No Apple account found. In Xcode, open Settings > Accounts and sign in, then run this again."; exit 1; }
 LIST=$(mktemp); xcrun devicectl list devices --json-output "$LIST" >/dev/null
-PHONE=${PHONE:-$(python3 -c 'import json,sys
+# An iPhone has two names: one for installing, and its UDID, for which Apple makes the permission to run the app.
+FOUND=$(python3 -c 'import json,sys
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    if d.get("hardwareProperties", {}).get("platform") == "iOS" and d["hardwareProperties"].get("reality") != "simulated" and d.get("connectionProperties", {}).get("pairingState") == "paired": print(d["identifier"]); break' "$LIST")}
+    h = d.get("hardwareProperties", {})
+    if h.get("platform") != "iOS" or h.get("reality") == "simulated" or d.get("connectionProperties", {}).get("pairingState") != "paired": continue
+    if sys.argv[2] in ("", d["identifier"], h.get("udid")): print(d["identifier"], h.get("udid", "")); break' "$LIST" "${PHONE:-}")
+read -r PHONE UDID <<< "$FOUND" || true
 [ -n "$PHONE" ] || { echo "No iPhone found. Plug it in, unlock it and tap Trust."; exit 1; }
+[ -n "$UDID" ] || { echo "Xcode does not know this iPhone well enough yet. Unlock it, keep it near the Mac, and run this again."; exit 1; }
+TO="id=$UDID" # a build for no iPhone in particular would not register a new one with Apple
 echo "Building for team $TEAM"
 build -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="$TEAM"
 xcrun devicectl device install app --device "$PHONE" build/Build/Products/Release-iphoneos/ScreenToTV.app
