@@ -67,7 +67,7 @@ final class SafariShow: ObservableObject {
             photos.sound = { samples, rate, time in if server.viewerCount > 0, let time = video.streamTime(time) { server.sendAudio(samples, rate: rate, time: time) } }
         }
         photos.noted = { [weak self] in self?.notes.add($0) }
-        show.onReport = { [weak self, weak photos] report in
+        show.onReport = { [weak photos] report in
             photos?.report(report)
         }
     }
@@ -194,7 +194,7 @@ struct SafariSection: View {
             }
             if safari.isOn {
                 if refused { Text("iOS did not open Safari. Open Safari yourself and type photos.google.com.").foregroundStyle(.red) }
-                Button("Google shows no photos? Sign in first, then tap the button again") { open("accounts.google.com/ServiceLogin", "the sign-in") }.font(.footnote)
+                Button("Google shows no photos? Sign in first, then tap the button again") { open("accounts.google.com/ServiceLogin", "the sign-in") }.font(.footnote).multilineTextAlignment(.leading)
             }
         }
     }
