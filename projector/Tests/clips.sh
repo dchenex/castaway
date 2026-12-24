@@ -1,9 +1,9 @@
 #!/bin/bash
-# Makes the three test clips again: photo.h264 (a 4K still, see check.py) and video.h264 (1080p) and
+# Makes the test pictures again: picture.jpg (a 4K photo, see check.py), photo.h264 (a 4K still), video.h264 (1080p) and
 # portrait.h264 (a red portrait photo). Needs ffmpeg and Pillow.
 set -euo pipefail
 cd "$(dirname "$0")"; T=$(mktemp -d)
-python3 - "$T/still.png" <<'P'
+python3 - "$T/still.png" picture.jpg <<'P'
 import sys
 from PIL import Image
 im = Image.new('RGB', (3840, 2160), (32, 64, 192)); im.paste((255, 0, 0), (0, 0, 1280, 720))
@@ -11,6 +11,7 @@ px = im.load()
 for y in range(800, 1200):
     for x in range(1500, 2300): px[x, y] = (0, 0, 0) if x % 2 == 0 else (255, 255, 255)
 im.save(sys.argv[1])
+im.paste((0, 160, 0), (2560, 0, 3840, 720)); im.save(sys.argv[2], quality=95) # green, to tell it from the video
 P
 ffmpeg -v error -y -loop 1 -i "$T/still.png" -frames:v 30 -r 15 -vf scale=out_color_matrix=bt709,format=yuv420p \
   -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libx264 -profile:v high -level 5.1 -bf 0 -g 30 -crf 12 \

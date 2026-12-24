@@ -88,10 +88,7 @@ public final class CheckActivity extends Activity implements SurfaceHolder.Callb
             layer.getHolder().addCallback(this);
             card = layer;
         }
-        int w = getResources().getDisplayMetrics().widthPixels; // the card is 16:9, whatever the screen is
-        int h = getResources().getDisplayMetrics().heightPixels;
-        if (w * 9 > h * 16) w = h * 16 / 9; else h = w * 9 / 16;
-        root.addView(card, 0, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+        root.addView(card, 0, MainActivity.wide(this));
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) {}

@@ -16,6 +16,9 @@ or fee.
 Open **Castaway** on the projector. It finds the Mac by itself and asks for the four-digit
 code once. Press OK while a picture is showing to see its size and the output size.
 
+Photos are drawn as pictures on a 4K layer above the video, because TVs process video and make it look different.
+Press up or down to compare with the same photo as video.
+
 `castaway://192.168.1.20:8080/4821` opens the app straight to a Mac.
 
 ## The 4K check

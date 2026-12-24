@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:?Install the Android SDK and set ANDROID_HOME}
 newest() { ls -d "$SDK/$1"/* | grep -E '/(android-)?[0-9.]+$' | sort -t- -k2 -V | tail -1; }
 TOOLS=$(newest build-tools); JAR=$(newest platforms)/android.jar
-VERSION=2 # raise with every change, or the projector will not install over the old one
+VERSION=3 # raise with every change, or the projector will not install over the old one
 rm -rf build; mkdir -p build/classes build/gen
 "$TOOLS/aapt2" compile --dir res -o build/res.zip
 "$TOOLS/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --min-sdk-version 23 --target-sdk-version 34 \

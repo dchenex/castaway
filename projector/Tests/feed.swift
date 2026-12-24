@@ -24,9 +24,10 @@ import Foundation
     }
 
     static func main() throws {
-        let args = CommandLine.arguments // page, 4K H.264, TV app, 1080p H.264, portrait H.264
+        let args = CommandLine.arguments // page, 4K H.264, TV app, 1080p H.264, portrait H.264, 4K JPEG
         let photo = try load(args[2], 3840, 2160), movie = try load(args[4], 1920, 1080), portrait = try load(args[5], 1216, 2160)
         let server = StreamServer(page: try Data(contentsOf: URL(fileURLWithPath: args[1])), code: "4821", maxBacklog: 16_000_000)
+        let picture = try Data(contentsOf: URL(fileURLWithPath: args[6]))
         server.tvApp = try Data(contentsOf: URL(fileURLWithPath: args[3]))
         let lock = NSLock(); var restart = false
         server.onNeedsKeyFrame = { lock.lock(); restart = true; lock.unlock() }
@@ -37,11 +38,14 @@ import Foundation
             guard server.viewerCount > 0 else { continue }
             lock.lock(); if restart { at = 0; restart = false }; lock.unlock()
             let play = (try? String(contentsOfFile: "build/play", encoding: .utf8)) ?? "" // what emulator.sh asks for
-            if play != playing { playing = play; at = 0 }
+            let now = ProcessInfo.processInfo.systemUptime
+            if play != playing {
+                if play == "picture" { server.sendStill(picture, id: 7) } else if playing == "picture" { server.showVideo(from: mux.streamTime(now) ?? .infinity) }
+                playing = play; at = 0
+            }
             let clip = play == "video" ? movie : play == "portrait" ? portrait : photo
             let frame = clip.frames[at % clip.frames.count]; at += 1
             if frame.key { server.setVideo(clip.p) }
-            let now = ProcessInfo.processInfo.systemUptime
             server.sendVideo(mux.fragment(frame: frame.data, time: now, isKey: frame.key), isKey: frame.key)
             var pcm = Data()
             for _ in 0..<7200 { phase += 2 * .pi * 440 / 48000; let s = UInt16(bitPattern: Int16(sin(phase) * 9000)); for _ in 0..<2 { pcm += [UInt8(s & 255), UInt8(s >> 8)] } }
