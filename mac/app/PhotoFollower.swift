@@ -61,6 +61,7 @@ final class PhotoFollower: ObservableObject {
         if heard != isLinked { isLinked = heard }
         if !heard, number != 0, isOn { clear() }
         if film != nil, Date().timeIntervalSince(lastFilm) > 5 { endFilm(); draw() }
+        if isOn, !isFilm, !isDrawing, !isLarge, drawsLarge() { draw() } // a TV that gains from it has joined since
     }
 
     private func receive(_ message: PhotoLink.Message, _ new: Int) -> String {
@@ -143,7 +144,7 @@ final class PhotoFollower: ObservableObject {
         }
     }
 
-    private var isDrawing = false, isStale = false
+    private var isDrawing = false, isStale = false, isLarge = false // whether the latest picture went out in 4K too
     private var opened = 0.0, sent: [UInt32: (time: Double, step: Int)] = [:], pictures: UInt32 = 0 // when, in seconds since 1970
 
     /// What a TV says about a picture: after how many milliseconds it was up.
@@ -179,7 +180,7 @@ final class PhotoFollower: ObservableObject {
         let id = pictures, step = step
         if let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part, quickly: quickly) }).value {
             guard isOn, !isFilm else { return }
-            still(id, copy)
+            still(id, copy); isLarge = false
             let now = Date().timeIntervalSince1970
             if sent.isEmpty, picture != nil { timing?.drawn = now - opened - (timing?.arrived ?? 0) }
             sent[id] = (now, step)
@@ -188,7 +189,7 @@ final class PhotoFollower: ObservableObject {
         }
         if !quickly, drawsLarge(), let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part, large: true) }).value {
             guard isOn, !isFilm else { return }
-            still(id, copy)
+            still(id, copy); isLarge = true
             if isStale { return }
         }
         // The projector app shows the video. Everywhere else it plays below the picture, out of sight.
