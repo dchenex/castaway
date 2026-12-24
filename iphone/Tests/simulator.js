@@ -24,7 +24,7 @@ const [what, one, two] = process.argv.slice(2);
         for (let i = 0; i < 39; i++) lines += Math.abs(d[i * 4] - d[i * 4 + 4]) / 39;
         return `${'ABC'[p.indexOf(Math.max(p[0], p[1], p[2]))]} ${v.videoWidth}x${v.videoHeight} ${lines > 150 ? 'sharp' : 'soft'}`;
       });
-      if (seen === `${one} 3840x2160 sharp`) { console.log('TV shows', seen, 'PASS'); return; }
+      if (seen === `${one} 3840x2160 sharp`) { console.log('TV shows', seen, 'PASS'); await page.waitForTimeout(5000); return; } // time to report how long it took
       await page.waitForTimeout(200);
     }
     assert.fail(`wanted ${one}, TV shows ${seen}`);
