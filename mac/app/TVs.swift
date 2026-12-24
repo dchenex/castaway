@@ -15,6 +15,8 @@ final class TVs: ObservableObject {
     @Published private(set) var notes: [String: String] = [:]
     @Published private(set) var busy: Set<String> = []
     @Published private(set) var isBlocked = false // macOS asks before an app may look around the network
+    /// Called with why a TV would not close its browser before opening the page, or nil if it did.
+    var closed: (String?) -> Void = { _ in }
     private let store: UserDefaults
     private var timer: Timer?
 
@@ -71,6 +73,7 @@ final class TVs: ObservableObject {
                     Task { @MainActor in
                         switch event {
                         case .asking: self.notes[tv.id] = "Choose Allow or Accept on the TV. You only do this once."
+                        case .closed(let problem): self.closed(problem)
                         case .allowed(let key):
                             if let i = self.list.firstIndex(where: { $0.id == tv.id }) { self.list[i].key = key; self.save() }
                         }
@@ -86,7 +89,7 @@ final class TVs: ObservableObject {
 /// Talks to LG's webOS TVs, the way LG's own phone apps do.
 final class LGTV {
     struct Trouble: Error { let text: String }
-    enum Event { case asking, allowed(String) }
+    enum Event { case asking, allowed(String), closed(String?) } // `closed`: why the TV's browser was not closed first
 
     private let host: String, key: String?
     private let queue = DispatchQueue(label: "lg")
@@ -116,6 +119,9 @@ final class LGTV {
             }
             if payload?["pairingType"] != nil { asked = true; event(.asking) }
         }
+        // An older Castaway page may be in front, and a TV may open the new one behind it. Some TVs do not allow this; then the browser stays open.
+        try await send(["type": "request", "id": "close", "uri": "ssap://system.launcher/close", "payload": ["id": "com.webos.app.browser"]])
+        try await Task.sleep(nanoseconds: 1_000_000_000)
         let page = "http://\(mine)\(path)"
         // Two ways to say the same thing, in case a TV does not take the first.
         let ways: [(String, [String: Any])] = [("system.launcher/open", ["target": page]),
@@ -124,7 +130,10 @@ final class LGTV {
         for (uri, payload) in ways {
             try await send(["type": "request", "id": uri, "uri": "ssap://\(uri)", "payload": payload])
             var answer: [String: Any]
-            repeat { answer = try await receive(within: 10, else: "The TV did not answer.") } while answer["id"] as? String != uri
+            repeat {
+                answer = try await receive(within: 10, else: "The TV did not answer.")
+                if answer["id"] as? String == "close" { event(.closed(answer["error"] as? String)) }
+            } while answer["id"] as? String != uri
             let result = answer["payload"] as? [String: Any]
             if answer["type"] as? String != "error", result?["returnValue"] as? Bool != false { return }
             reasons.append(answer["error"] as? String ?? result?["errorText"] as? String ?? "no reason given")

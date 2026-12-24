@@ -21,7 +21,7 @@ final class VideoPipeline {
     private let muxLock = NSLock()
     private let muxer = FMP4Writer()
     private var parameters: FMP4Writer.Parameters?
-    private var wait = 0.0
+    private var wait = 0.0, trouble = 0
 
     private var last: (image: CVPixelBuffer, orientation: CGImagePropertyOrientation)?
     private var lastTime = CMTime.zero
@@ -63,6 +63,11 @@ final class VideoPipeline {
 
     /// How many seconds the latest complete picture took from its capture until it was compressed.
     var keyWait: Double { muxLock.lock(); defer { muxLock.unlock() }; return wait }
+
+    /// The latest error of the encoder since the last complete picture, or 0.
+    var error: Int { muxLock.lock(); defer { muxLock.unlock() }; return trouble }
+    /// How the video is labelled for the TV.
+    var label: String { muxLock.lock(); defer { muxLock.unlock() }; return parameters.map { "\($0.codec) \($0.width)x\($0.height)" } ?? "none yet" }
 
     func requestKeyFrame() { queue.async { self.needsKey = true } }
 
@@ -121,8 +126,15 @@ final class VideoPipeline {
         let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: picture, presentationTimeStamp: time,
                                                      duration: .invalid, frameProperties: options, infoFlagsOut: nil) { [weak self] status, _, sample in
             if status == noErr, let sample { self?.deliver(sample) }
+            else if status != noErr { self?.queue.async { self?.failed(status, encoder) } }
         }
-        if status == noErr { needsKey = false } else { closeEncoder() } // reopened on the next picture
+        if status == noErr { needsKey = false } else { failed(status, encoder) }
+    }
+
+    /// The next picture opens a new encoder, which makes a complete one first.
+    private func failed(_ status: OSStatus, _ which: VTCompressionSession) {
+        muxLock.lock(); trouble = Int(status); muxLock.unlock()
+        if encoder === which { closeEncoder() }
     }
 
     // MARK: Shape
@@ -181,7 +193,7 @@ final class VideoPipeline {
                                                 codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
                                                 imageBufferAttributes: nil, compressedDataAllocator: nil,
                                                 outputCallback: nil, refcon: nil, compressionSessionOut: &session)
-        guard status == noErr, let session else { return }
+        guard status == noErr, let session else { muxLock.lock(); trouble = Int(status); muxLock.unlock(); return }
         func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(session, key: key, value: value) }
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
@@ -208,7 +220,7 @@ final class VideoPipeline {
         let isKey = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
 
         muxLock.lock(); defer { muxLock.unlock() }
-        if isKey { wait = (CMClockGetTime(CMClockGetHostTimeClock()) - sample.presentationTimeStamp).seconds }
+        if isKey { trouble = 0; wait = (CMClockGetTime(CMClockGetHostTimeClock()) - sample.presentationTimeStamp).seconds }
         if isKey, let sps = parameterSet(format, 0), let pps = parameterSet(format, 1), sps.count > 3 {
             let size = CMVideoFormatDescriptionGetDimensions(format)
             let now = FMP4Writer.Parameters(sps: sps, pps: pps, width: Int(size.width), height: Int(size.height))

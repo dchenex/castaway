@@ -50,6 +50,7 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show, tvs: tvs) }
         .onAppear { if ProcessInfo.processInfo.environment["CASTAWAY_SAFARI"] != nil { safari.start() } }
+        .onAppear { tvs.closed = { show.notes.add("LG: closing its browser first: \($0 ?? "done")") } }
         .onAppear { Handover.listen { DispatchQueue.main.async { show.sleep(); refresh() } } }
         .onChange(of: phase) { now in
             if now == .active { refresh(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
@@ -90,7 +91,7 @@ struct ContentView: View {
 
     private var banner: some View {
         let look: (title: String, detail: String, symbol: String, isLive: Bool) =
-            if let problem = show.problem { ("Something is wrong", problem, "exclamationmark.triangle.fill", false) }
+            if let problem = show.problem ?? show.trouble { ("Something is wrong", problem, "exclamationmark.triangle.fill", false) }
             else if let broadcast, broadcast > 0 { ("On your TV now", "Your whole screen", "dot.radiowaves.left.and.right", true) }
             else if broadcast != nil { ("No TV connected", "Your screen is shared, but no TV is showing it yet.", "tv.slash", false) }
             else if show.viewers > 0 { ("Nothing on your TV", "It is connected. Choose what to show.", "tv", false) }

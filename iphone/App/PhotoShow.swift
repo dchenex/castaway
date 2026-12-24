@@ -20,7 +20,11 @@ final class PhotoShow: ObservableObject {
     private var loading: [Int: Task<Void, Never>] = [:]
     private var part: CGRect?, whole: Picture?, isLoadingWhole = false // for zooming in
     private(set) var server: StreamServer?, video: VideoPipeline?
-    var onReport: ([String: Double]) -> Void = { _ in } // what a TV says, from any thread
+    var onReport: ([String: Double]) -> Void = { _ in } // what a TV says
+    let notes = TestNotes()
+    /// Why the TV shows no video, or only a less sharp copy, if that is so.
+    @Published private(set) var trouble: String?
+    private var noted = ""
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
     init() { SharedPhotos.empty() }
@@ -54,11 +58,14 @@ final class PhotoShow: ObservableObject {
     func wake() {
         if let server {
             if viewers != server.viewerCount { viewers = server.viewerCount }
+            watch()
             return
         }
         do {
             guard let page = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
-            let server = StreamServer(page: try Data(contentsOf: page), code: Shared.code, maxBacklog: 16_000_000)
+            // Castaway on a Mac has the same page, so this one says where it comes from.
+            let words = try String(contentsOf: page, encoding: .utf8).replacingOccurrences(of: "'your device'", with: "'your iPhone'")
+            let server = StreamServer(page: Data(words.utf8), code: Shared.code, maxBacklog: 16_000_000)
             // A TV knows only the usual port. A broadcast that just ended may take a moment to let go of it.
             attempts += 1
             guard let port = try? server.start(first: Shared.usualPort, tries: attempts < 4 ? 1 : 10) else {
@@ -66,12 +73,40 @@ final class PhotoShow: ObservableObject {
                 return
             }
             let video = VideoPipeline(server: server, quality: .sharp, framed: true)
-            server.onReport = { [weak self] report in Task { @MainActor in self?.onReport(report) } }
+            server.onReport = { [weak self] report in Task { @MainActor in self?.heard(report) } }
             server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
             self.server = server; self.video = video; self.port = port
             Shared.port = Int(port); attempts = 0; problem = nil
             if isOn { showCurrent() }
         } catch { problem = "Castaway is damaged. Install it again. (\(error.localizedDescription))" }
+    }
+
+    private func heard(_ report: [String: Double]) {
+        onReport(report)
+        let tv = report["lg"] == nil ? "Browser" : "LG", place = SafariShow.state
+        if let still = report["still"] { notes.add("\(tv): small copy up in \(Int(still)) ms, \(place)") }
+        if let sharp = report["sharp"] {
+            trouble = nil
+            notes.add("\(tv): sharp in \(Int(sharp)) ms, of which \(Int((video?.keyWait ?? 0) * 1000)) ms compressing, \(Int(report["behind"] ?? 0)) ms behind, \(place)")
+        }
+        if let hidden = report["hidden"] {
+            let behind = "Another page is in front on the TV. Close the TV's browser, then tap Open again."
+            if hidden == 1 { trouble = behind } else if trouble == behind { trouble = nil }
+            notes.add("\(tv): Castaway's page is \(hidden == 1 ? "behind another one" : "in front")")
+        }
+        if let label = report["label"] { notes.add("\(tv): took the video under another label (\(Int(label)))") }
+        if let refused = report["refused"] { trouble = "The TV refuses the video."; notes.add("\(tv): refuses the video labelled \(String(Int(refused), radix: 16))") }
+        if let broken = report["broken"] { trouble = "The TV could not play the video."; notes.add("\(tv): could not play the video (\(Int(broken)))") }
+    }
+
+    /// Writes down what changed about the stream.
+    private func watch() {
+        guard let video else { return }
+        let error = video.error, now = "\(viewers) TV\(viewers == 1 ? "" : "s"), port \(port), video \(video.label)\(error == 0 ? "" : ", encoder error \(error)")"
+        if now != noted { noted = now; notes.add(now) }
+        let failing = "This iPhone could not compress the picture (\(error))."
+        if error != 0 { if trouble != failing { trouble = failing } }
+        else if viewers == 0 || trouble?.hasPrefix("This iPhone") == true { if trouble != nil { trouble = nil } }
     }
 
     func sleep() {

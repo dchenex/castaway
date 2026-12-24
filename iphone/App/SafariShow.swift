@@ -9,17 +9,13 @@ import VideoToolbox
 final class SafariShow: ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var isLinked = false
-    /// Whether Safari has had someone's photos open. Without a sign-in, Google shows an advertisement without a way to sign in.
-    @Published private(set) var isSignedIn = Shared.defaults.bool(forKey: "googleSignedIn") {
-        didSet { if isSignedIn != oldValue { Shared.defaults.set(isSignedIn, forKey: "googleSignedIn") } }
-    }
-    let notes = TestNotes()
+    let notes: TestNotes
     private let show: PhotoShow
     private var photos: PhotoFollower?
     private var silence: AVAudioPlayer?, timer: Timer?, watcher: NSObjectProtocol?
     private var lastTick = Date(), lastState = "", lastProbe = Date.distantPast, started = Date()
 
-    init(_ show: PhotoShow) { self.show = show }
+    init(_ show: PhotoShow) { self.show = show; notes = show.notes }
 
     func start() {
         guard !isOn else { return }
@@ -67,18 +63,9 @@ final class SafariShow: ObservableObject {
         if let server = show.server, let video = show.video {
             photos.sound = { samples, rate, time in if server.viewerCount > 0, let time = video.streamTime(time) { server.sendAudio(samples, rate: rate, time: time) } }
         }
-        photos.noted = { [weak self] text in
-            self?.notes.add(text)
-            // The extension only describes pages of the photos themselves. Google sends people who are not signed in elsewhere.
-            if text.contains("address /"), !text.contains("address /login") { self?.isSignedIn = true }
-        }
+        photos.noted = { [weak self] in self?.notes.add($0) }
         show.onReport = { [weak self, weak photos] report in
             photos?.report(report)
-            if let still = report["still"] { self?.notes.add("TV: small copy up in \(Int(still)) ms, \(Self.state)") }
-            if let sharp = report["sharp"] {
-                let wait = Int((self?.show.video?.keyWait ?? 0) * 1000)
-                self?.notes.add("TV: sharp in \(Int(sharp)) ms, of which \(wait) ms compressing, \(Int(report["behind"] ?? 0)) ms behind, \(Self.state)")
-            }
         }
     }
 
@@ -115,7 +102,7 @@ final class SafariShow: ObservableObject {
 
     // MARK: Watching itself
 
-    private static var state: String {
+    static var state: String {
         UIApplication.shared.applicationState == .active ? "in front" : UIApplication.shared.isProtectedDataAvailable ? "in the background" : "locked"
     }
 
@@ -208,11 +195,16 @@ final class TestNotes: ObservableObject {
 
 struct SafariSection: View {
     @ObservedObject var safari: SafariShow
-    // The usual address would open the Google Photos app instead of Safari.
-    private static let photos = "x-safari-https://photos.google.com/"
-    /// Goes on to the photos by itself, at once if someone is signed in already.
-    private static let signIn = "x-safari-https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fphotos.google.com%2F"
-    private func open(_ address: String) { UIApplication.shared.open(URL(string: address)!) }
+    @State private var refused = false
+
+    /// The usual address would open the Google Photos app, or whichever browser is the usual one. The extension works only in Safari.
+    /// Google's sign-in may go on to the photos by itself, but iOS can then open their app, so that is a step of its own.
+    private func open(_ address: String, _ what: String) {
+        UIApplication.shared.open(URL(string: "x-safari-https://" + address)!) { worked in
+            refused = !worked
+            safari.notes.add("Opening \(what) in Safari: \(worked ? "yes" : "iOS refused")")
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -220,13 +212,17 @@ struct SafariSection: View {
             Text("Open a photo in Safari, and only that photo goes to your TV.")
             Toggle("Show photos I open in Safari", isOn: Binding(get: { safari.isOn }, set: { $0 ? safari.start() : safari.stop() }))
             if safari.isOn {
+                if !safari.isLinked { Text("Safari hasn't reached Castaway yet. Open a photo at photos.google.com in Safari, not in the Google Photos app.").foregroundStyle(.orange) }
                 if safari.isLinked { Label("Safari is connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                Button { open(safari.isSignedIn ? Self.photos : Self.signIn) } label: {
+                Button { open("photos.google.com/", "the photos") } label: {
                     Text("Open Google Photos in Safari").font(.headline).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 50).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
                 }
             }
-            if safari.isOn, safari.isSignedIn { Button("Google asks you to get the app? Sign in again") { open(Self.signIn) }.font(.footnote) }
+            if safari.isOn {
+                if refused { Text("iOS did not open Safari. Open Safari yourself and type photos.google.com.").foregroundStyle(.red) }
+                Button("Google shows no photos? Sign in first, then tap the button again") { open("accounts.google.com/ServiceLogin", "the sign-in") }.font(.footnote)
+            }
             Text("The first time: Settings > Apps > Safari > Extensions > Castaway. Turn it on and allow all its websites.").font(.footnote).foregroundStyle(.secondary)
             NotesView(notes: safari.notes)
         }
