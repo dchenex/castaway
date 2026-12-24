@@ -32,7 +32,8 @@ check() {
   sed -i '' -e 's/com\.example\.wifiscreenshare/com.example.castawaytest/g' -e 's/47811/47812/g' -e 's/127\.0\.0\.1:8080/127.0.0.1:8090/g' \
     -e 's/pkill -x WiFiScreenShare/pkill -x CastawayTest/g' -e "s#open /tmp/try/#open -g $TRY/#g" mac/app/Tests/follow.js
   # If a later change adds another way to reach the real app, stop instead of touching it.
-  if grep -nE 'com\.example\.wifiscreenshare|47811|"Castaway Extension"|tvs\.start\(\)|pkill -x WiFiScreenShare|/tmp/try|:8080' mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js mac/app/Tests/follow.js | grep -v 'Sharer.swift.*8080\|TVs.swift.*8080'; then
+  local reach='com\.example\.wifiscreenshare|47811|"Castaway Extension"|tvs\.start\(\)|pkill -x WiFiScreenShare|/tmp/try|:8080' # comments don't count
+  if grep -nE "$reach" mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js mac/app/Tests/follow.js | sed 's# // .*##' | grep -E "$reach" | grep -v 'Sharer.swift.*8080\|TVs.swift.*8080'; then
     echo "FAILED: the test copy could still reach the real Castaway, at the lines above."; exit 1
   fi
   BUILD=$BUILD mac/app/build.sh > "$WORK/test-build.log" 2>&1 & local copy=$!
@@ -43,17 +44,20 @@ check() {
   ditto -x -k mac/app/build/WiFiScreenShare.zip "$TRY"
   defaults write com.example.castawaytest code 4821; defaults write com.example.castawaytest port -int 8090
   local failed=0; step() { echo "== $1"; shift; "$@" || { echo "FAILED: $*"; failed=1; }; }
-  # These three have their own ports, so they run side by side. The real app's test runs alone, because it times things.
-  local names=("A phone screen, turned every way" "A Mac screen, dot for dot" "A portrait photo") jobs=() i
+  open -g "$TRY/Castaway.app"
+  step "The app serves the TV page" curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8090/4821
+  step "A wrong code is refused" [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8090/stream?code=0000')" = 403 ]
+  if [ -f projector/Castaway.apk ]; then
+    step "The app hands over the projector app" cmp <(curl -sf http://127.0.0.1:8090/app) projector/Castaway.apk
+  fi
+  # Each has its own ports and the Mac is mostly idle meanwhile, so the long tests run side by side.
+  local names=("A phone screen, turned every way" "A Mac screen, dot for dot" "A portrait photo" "Photos and videos in Chrome") jobs=() i
   local feed=(mac/app/build/feed iphone/StreamCore/tv.html)
   node mac/app/Tests/tv.js "${feed[@]}" > "$WORK/0.log" 2>&1 & jobs+=($!)
   node mac/app/Tests/sharp.js "${feed[@]}" > "$WORK/1.log" 2>&1 & jobs+=($!)
   node mac/app/Tests/sharp.js "${feed[@]}" photo > "$WORK/2.log" 2>&1 & jobs+=($!)
-  for i in 0 1 2; do step "${names[$i]}" wait "${jobs[$i]}"; cat "$WORK/$i.log"; done
-  open -g "$TRY/Castaway.app"
-  step "The app serves the TV page" curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8090/4821
-  step "A wrong code is refused" [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8090/stream?code=0000')" = 403 ]
-  step "Photos and videos in Chrome" node mac/app/Tests/follow.js mac/extension 4821
+  node mac/app/Tests/follow.js mac/extension 4821 > "$WORK/3.log" 2>&1 & jobs+=($!)
+  for i in "${!jobs[@]}"; do step "${names[$i]}" wait "${jobs[$i]}"; cat "$WORK/$i.log"; done
   [ $failed = 0 ] || { echo "Not every test passed, so this build can't be published."; exit 1; }
   echo "$BUILD" > "$WORK/passed"
   echo "PASSED: build $BUILD of $SHA. Not run here: the LG TV, Zen, WebKit and updating tests."
