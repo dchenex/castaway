@@ -47,7 +47,10 @@ struct ContentView: View {
                         Text("Pictures and text (up to 4K)").tag(true)
                         Text("Video (smooth 1080p)").tag(false)
                     }.pickerStyle(.radioGroup)
-                    Text("Sound is included. Mute your Mac if you hear it twice.").font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("Send sound to the TV", isOn: $sharer.sendsSound).toggleStyle(.switch)
+                if sharer.isSharing && sharer.sendsSound {
+                    Text("Mute your Mac if you hear it twice.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Divider()
