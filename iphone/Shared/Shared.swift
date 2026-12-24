@@ -2,7 +2,9 @@ import Foundation
 
 /// The few values the app and its broadcast extension pass to each other.
 enum Shared {
-    static let defaults = UserDefaults(suiteName: Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String) ?? .standard
+    /// What lets the app and its extensions share things. The version for a free Apple account has none, and only the Safari extension.
+    static let group = (Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String).flatMap { $0.isEmpty ? nil : $0 }
+    static let defaults = group.flatMap { UserDefaults(suiteName: $0) } ?? .standard
 
     /// Four digits that the TV's address must end with, so others on the Wi-Fi cannot watch.
     static var code: String {
@@ -39,7 +41,7 @@ enum Shared {
 
 /// The app and the broadcast use the same port, so that a TV's page works with both. The broadcast asks the app to let go of it.
 enum Handover {
-    private static let name = CFNotificationName("\(Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String ?? "").handover" as CFString)
+    private static let name = CFNotificationName("\(Shared.group ?? "castaway").handover" as CFString)
     nonisolated(unsafe) private static var action: () -> Void = {}
 
     static func ask() { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true) }

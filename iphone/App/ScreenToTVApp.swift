@@ -37,24 +37,14 @@ struct ContentView: View {
                 SafariSection(safari: safari)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Photos").font(.headline)
-                    Text("In Google Photos, select photos, tap **Share** and pick **Castaway**. They open here and on your TV, up to 4K.")
+                    if Shared.group != nil { Text("In Google Photos, select photos, tap **Share** and pick **Castaway**. They open here and on your TV, up to 4K.") }
                     if arrivalsWait { Text("Your photos are ready. Stop sharing your screen to see them.").foregroundStyle(.orange) }
                     PhotosPicker(selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
                         Text("Choose from this device").font(.headline).foregroundStyle(.white)
                             .frame(maxWidth: .infinity).frame(height: 50).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Whole screen").font(.headline)
-                    Text("Use your phone as normal, and your TV shows all of it, notifications too. Photos are less sharp this way.")
-                    ZStack {
-                        BroadcastButton()
-                        Text(broadcast == nil ? "Share my screen" : "Stop sharing")
-                            .font(.headline).foregroundStyle(.white).allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 50)
-                    .background(broadcast == nil ? Color.accentColor : .red, in: RoundedRectangle(cornerRadius: 14))
-                }
+                if Shared.group != nil { wholeScreen }
             }
             .padding(24)
         }
@@ -82,6 +72,20 @@ struct ContentView: View {
         show.wake()
         let files = SharedPhotos.collect()
         if !files.isEmpty { show.start(files.map(PhotoShow.Source.file)) }
+    }
+
+    private var wholeScreen: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Whole screen").font(.headline)
+            Text("Use your phone as normal, and your TV shows all of it, notifications too. Photos are less sharp this way.")
+            ZStack {
+                BroadcastButton()
+                Text(broadcast == nil ? "Share my screen" : "Stop sharing")
+                    .font(.headline).foregroundStyle(.white).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity).frame(height: 50)
+            .background(broadcast == nil ? Color.accentColor : .red, in: RoundedRectangle(cornerRadius: 14))
+        }
     }
 
     private var banner: some View {

@@ -23,5 +23,5 @@
 	<key>CFBundleURLTypes</key><array><dict>
 		<key>CFBundleURLSchemes</key><array><string>$(APP_ID)</string></array>
 	</dict></array>
-	<key>AppGroup</key><string>group.$(APP_ID)</string>
+	<key>AppGroup</key><string>$(SHARED_GROUP)</string>
 </dict></plist>

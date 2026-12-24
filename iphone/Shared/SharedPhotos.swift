@@ -3,7 +3,7 @@ import Foundation
 /// Hands photos from the share sheet to the app through a folder both can open.
 enum SharedPhotos {
     private static var box: URL? {
-        (Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String)
+        Shared.group
             .flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }?.appendingPathComponent("photos", isDirectory: true)
     }
     private static var arrived: URL? { box?.appendingPathComponent("arrived", isDirectory: true) }
