@@ -11,20 +11,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Compile app and broadcast extension
+      - name: Compile the app and its Safari extension
         working-directory: iphone
         run: |
-          xcodebuild -version
-          set -o pipefail
-          xcodebuild -project ScreenToTV.xcodeproj -scheme ScreenToTV -configuration Debug \
-            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee build.log | grep -E 'error:|warning:|BUILD' || { tail -40 build.log; exit 1; }
-      - name: Check the extension is inside the app
-        working-directory: iphone/build/Build/Products/Debug-iphoneos/ScreenToTV.app
-        run: |
-          test -f PlugIns/Broadcast.appex/tv.html
-          plutil -p Info.plist | grep -E 'AppGroup|CFBundleIdentifier'
-          plutil -p PlugIns/Broadcast.appex/Info.plist | grep -E 'AppGroup|CFBundleIdentifier|SampleHandler'
-          plutil -p PlugIns/Share.appex/Info.plist | grep -E 'AppGroup|AppScheme|CFBundleIdentifier|MaxCount'
+          ./install.sh check
   simulator:
     if: github.event_name == 'workflow_dispatch' # slow, so only when asked for
     runs-on: macos-latest

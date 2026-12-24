@@ -2,5 +2,5 @@
 // APP_ID: any name nobody else uses, in this style.
 APP_ID = com.dchen.screentotv
 // DEVELOPMENT_TEAM: the 10 characters Apple gives your account. install.sh finds them by itself;
-// in Xcode, pick your team for all three targets instead.
+// in Xcode, pick your team for both targets instead.
 DEVELOPMENT_TEAM =

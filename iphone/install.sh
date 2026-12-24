@@ -3,24 +3,17 @@
 # (Xcode > Settings > Accounts). With a free account, run it again every 7 days.
 #   iphone/install.sh          build and install
 #   iphone/install.sh check    only see whether it compiles, without an account or an iPhone
-# Add "safari" to either for the version with only the Safari extension, which needs no app group.
 set -euo pipefail
 cd "$(dirname "$0")"
 TO=generic/platform=iOS
-NAME=ScreenToTV; case " $* " in *" safari "*) NAME=Castaway;; esac
-APP=build/Build/Products/Release-iphoneos/$NAME.app
-build() { xcodebuild -project ScreenToTV.xcodeproj -scheme "$NAME" -configuration Release -destination "$TO" -derivedDataPath build "$@" build > build.log 2>&1 \
+APP=build/Build/Products/Release-iphoneos/Castaway.app
+build() { xcodebuild -project ScreenToTV.xcodeproj -scheme Castaway -configuration Release -destination "$TO" -derivedDataPath build "$@" build > build.log 2>&1 \
   || { grep -E 'error:' build.log | sort -u || tail -40 build.log; echo "FAILED. Full log: $PWD/build.log"; exit 1; }; }
 if [ "${1:-}" = check ]; then
   build CODE_SIGNING_ALLOWED=NO; grep -E 'warning:' build.log | sort -u | head -30 || true
   for f in manifest.json worker.js page.js status.html status.js background.js read.js watch.js player.js icons/48.png; do test -f "$APP/PlugIns/SafariLink.appex/$f" || { echo "FAILED: $f is not in the Safari extension."; exit 1; }; done
-  if [ "$NAME" = Castaway ]; then
-    test "$(ls "$APP/PlugIns")" = SafariLink.appex && test -z "$(plutil -extract AppGroup raw "$APP/Info.plist")" && test -f "$APP/tv.html" && test -f "$APP/Assets.car"
-    echo "PASSED: it compiles, with only the Safari extension inside and no app group."; exit 0
-  fi
-  for part in "" PlugIns/Broadcast.appex/ PlugIns/Share.appex/; do plutil -extract AppGroup raw "$APP/${part}Info.plist"; done
-  test -f "$APP/PlugIns/Broadcast.appex/tv.html" && test -f "$APP/tv.html" && test -f "$APP/Assets.car"
-  echo "PASSED: it compiles, and all three extensions are inside."; exit 0
+  test -f "$APP/tv.html" && test -f "$APP/Assets.car"
+  echo "PASSED: it compiles, with the Safari extension inside."; exit 0
 fi
 TEAM=${TEAM:-$(defaults read com.apple.dt.Xcode 2>/dev/null | sed -nE 's/^ *teamID = "?([A-Z0-9]{10})"?;.*/\1/p' | sort -u | head -1)}
 [ -n "$TEAM" ] || { echo "No Apple account found. In Xcode, open Settings > Accounts and sign in, then run this again."; exit 1; }

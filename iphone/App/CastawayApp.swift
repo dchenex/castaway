@@ -1,10 +1,9 @@
 import Combine
 import PhotosUI
-import ReplayKit
 import SwiftUI
 
 @main
-struct ScreenToTVApp: App {
+struct CastawayApp: App {
     var body: some Scene { WindowGroup { ContentView() } }
 }
 
@@ -12,10 +11,7 @@ struct ContentView: View {
     @StateObject private var show: PhotoShow
     @StateObject private var safari: SafariShow
     @StateObject private var tvs = TVs(store: Shared.defaults)
-    @State private var broadcast = Shared.viewers // TVs watching the whole screen, or nil when it is not shared
-    @State private var arrivalsWait = false
     @State private var picked: [PhotosPickerItem] = []
-    @State private var mustStop = false
     @Environment(\.scenePhase) private var phase
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -29,71 +25,43 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Castaway").font(.largeTitle.bold())
                 banner
+                if safari.isInstalled == false { SafariSection(safari: safari) } // nothing works before that
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Your TV").font(.headline)
                     TVList(tvs: tvs)
-                    OtherTVs(canChangeCode: broadcast == nil) { show.restart() }
+                    OtherTVs { show.restart() }
                 }
-                SafariSection(safari: safari)
+                if safari.isInstalled != false { SafariSection(safari: safari) }
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Photos").font(.headline)
-                    if Shared.group != nil { Text("In Google Photos, select photos, tap **Share** and pick **Castaway**. They open here and on your TV, up to 4K.") }
-                    if arrivalsWait { Text("Your photos are ready. Stop sharing your screen to see them.").foregroundStyle(.orange) }
+                    Text("Photos on this iPhone").font(.headline)
                     PhotosPicker(selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
-                        Text("Choose from this device").font(.headline).foregroundStyle(.white)
+                        Text("Choose photos").font(.headline).foregroundStyle(.white)
                             .frame(maxWidth: .infinity).frame(height: 50).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
-                if Shared.group != nil { wholeScreen }
+                NotesView(notes: show.notes)
             }
             .padding(24)
         }
         .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show, tvs: tvs) }
-        .onAppear { if ProcessInfo.processInfo.environment["CASTAWAY_SAFARI"] != nil { safari.start() } }
+        .onAppear { if Shared.followsSafari { safari.start() } }
         .onAppear { tvs.closesBrowserFirst = true; tvs.closed = { show.notes.add("LG: closing its browser first: \($0 ?? "done")") } }
-        .onAppear { Handover.listen { DispatchQueue.main.async { show.sleep(); refresh() } } }
         .onChange(of: phase) { now in
-            if now == .active { refresh(); safari.checkExtension(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
+            if now == .active { show.wake(); safari.checkExtension(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
             else if now == .background { if !safari.isOn { show.sleep() }; tvs.stop() }
         }
         .onChange(of: picked) { items in
             guard !items.isEmpty else { return }
             picked = []
-            if broadcast == nil { show.start(items.map(PhotoShow.Source.library)) } else { mustStop = true }
+            show.start(items)
         }
-        .alert("Stop sharing your screen first", isPresented: $mustStop) {} message: { Text("Then your TV can show your photos.") }
-        .onReceive(tick) { _ in if phase == .active { refresh() } }
-    }
-
-    /// Gives the TV to the broadcast while there is one, and otherwise serves it from here. Photos sent from another app open by themselves.
-    private func refresh() {
-        broadcast = Shared.viewers
-        arrivalsWait = broadcast != nil && SharedPhotos.areWaiting
-        if broadcast != nil { return show.sleep() }
-        show.wake()
-        let files = SharedPhotos.collect()
-        if !files.isEmpty { show.start(files.map(PhotoShow.Source.file)) }
-    }
-
-    private var wholeScreen: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Whole screen").font(.headline)
-            Text("Use your phone as normal, and your TV shows all of it, notifications too. Photos are less sharp this way.")
-            ZStack {
-                BroadcastButton()
-                Text(broadcast == nil ? "Share my screen" : "Stop sharing")
-                    .font(.headline).foregroundStyle(.white).allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity).frame(height: 50)
-            .background(broadcast == nil ? Color.accentColor : .red, in: RoundedRectangle(cornerRadius: 14))
-        }
+        .onReceive(tick) { _ in if phase == .active { show.wake() } }
     }
 
     private var banner: some View {
         let look: (title: String, detail: String, symbol: String, isLive: Bool) =
             if let problem = show.problem ?? show.trouble { ("Something is wrong", problem, "exclamationmark.triangle.fill", false) }
-            else if let broadcast, broadcast > 0 { ("On your TV now", "Your whole screen", "dot.radiowaves.left.and.right", true) }
-            else if broadcast != nil { ("No TV connected", "Your screen is shared, but no TV is showing it yet.", "tv.slash", false) }
+            else if show.viewers > 0, let showing = safari.showing { ("On your TV now", "\(showing) from Safari", "dot.radiowaves.left.and.right", true) }
             else if show.viewers > 0 { ("Nothing on your TV", "It is connected. Choose what to show.", "tv", false) }
             else { ("No TV connected", "Open Castaway on your TV below.", "tv.slash", false) }
         return HStack(spacing: 12) {
@@ -133,7 +101,7 @@ struct TVList: View {
 
 /// For the projector, and for TVs that this app cannot open the page on.
 struct OtherTVs: View {
-    let canChangeCode: Bool, changed: () -> Void
+    let changed: () -> Void
     @State private var code = Shared.code
     @FocusState private var isTyping: Bool
 
@@ -148,7 +116,7 @@ struct OtherTVs: View {
                 HStack {
                     Text("Code")
                     TextField("4 digits", text: $code).keyboardType(.numberPad).focused($isTyping)
-                        .textFieldStyle(.roundedBorder).frame(width: 90).disabled(!canChangeCode)
+                        .textFieldStyle(.roundedBorder).frame(width: 90)
                     if isTyping { Button("Save") { isTyping = false }.disabled(!isValid) }
                 }
                 Text("Use the same code as on your Mac, and the projector won't ask again.").font(.footnote).foregroundStyle(.secondary)
@@ -162,21 +130,4 @@ struct OtherTVs: View {
     }
 
     private var isValid: Bool { code.count == 4 && code.allSatisfy { ("0"..."9").contains($0) } }
-}
-
-/// Only Apple's own button may start a screen broadcast. This stretches it over ours and hides its icon.
-struct BroadcastButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
-        let view = RPSystemBroadcastPickerView()
-        view.preferredExtension = Bundle.main.bundleIdentifier.map { $0 + ".Broadcast" }
-        view.showsMicrophoneButton = false
-        for case let button as UIButton in view.subviews {
-            button.setImage(nil, for: .normal)
-            button.frame = view.bounds
-            button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            button.accessibilityLabel = "Start or stop sharing the screen"
-        }
-        return view
-    }
-    func updateUIView(_ view: RPSystemBroadcastPickerView, context: Context) {}
 }

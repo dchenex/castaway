@@ -5,7 +5,7 @@ import SwiftUI
 /// Serves the TV while the app is open, and shows whichever photo is on the phone, as far as it is zoomed in.
 @MainActor
 final class PhotoShow: ObservableObject {
-    enum Source: Sendable { case file(URL), library(PhotosPickerItem) }
+    typealias Source = PhotosPickerItem
     struct Loaded: Sendable { let picture: Picture, width: Int, height: Int }
 
     @Published private(set) var isOn = false
@@ -27,8 +27,6 @@ final class PhotoShow: ObservableObject {
     private var noted = ""
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
-    init() { SharedPhotos.empty() }
-
     func start(_ new: [Source]) {
         reset()
         sources = new; count = new.count; isOn = true
@@ -42,7 +40,6 @@ final class PhotoShow: ObservableObject {
         reset()
         isOn = false
         draw() // black
-        SharedPhotos.empty()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -66,7 +63,7 @@ final class PhotoShow: ObservableObject {
             // Castaway on a Mac has the same page, so this one says where it comes from.
             let words = try String(contentsOf: page, encoding: .utf8).replacingOccurrences(of: "'your device'", with: "'your iPhone'")
             let server = StreamServer(page: Data(words.utf8), code: Shared.code, maxBacklog: 16_000_000)
-            // A TV knows only the usual port. A broadcast that just ended may take a moment to let go of it.
+            // A TV knows only the usual port, which may take a moment to be free again.
             attempts += 1
             guard let port = try? server.start(first: Shared.usualPort, tries: attempts < 4 ? 1 : 10) else {
                 if attempts >= 4 { problem = "Could not start on this network. Close Castaway and open it again." }
@@ -130,10 +127,7 @@ final class PhotoShow: ObservableObject {
     }
 
     private nonisolated static func open(_ source: Source) async -> CGImageSource? {
-        switch source {
-        case .file(let url): return CGImageSourceCreateWithURL(url as CFURL, nil)
-        case .library(let item): return (try? await item.loadTransferable(type: Data.self)).flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
-        }
+        (try? await source.loadTransferable(type: Data.self)).flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
     }
 
     private func load(_ i: Int) {

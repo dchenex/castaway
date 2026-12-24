@@ -2,27 +2,27 @@ import AVFoundation
 import CoreMedia
 import SafariServices
 import SwiftUI
-import VideoToolbox
 
 /// Shows the photo that is open in Google Photos in Safari, while this app is in the background.
-/// A test: it writes down what iOS allows.
 @MainActor
 final class SafariShow: ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var isLinked = false
+    /// What of Safari's is on the TV, such as "A photo", or nil.
+    @Published private(set) var showing: String?
     /// Whether the extension is switched on in Settings, or nil if iOS does not say.
     @Published private(set) var isInstalled: Bool?
     let notes: TestNotes
     private let show: PhotoShow
     private var photos: PhotoFollower?
     private var silence: AVAudioPlayer?, timer: Timer?, watcher: NSObjectProtocol?
-    private var lastTick = Date(), lastState = "", lastProbe = Date.distantPast, started = Date()
+    private var lastTick = Date(), lastState = ""
 
     init(_ show: PhotoShow) { self.show = show; notes = show.notes }
 
     func start() {
         guard !isOn else { return }
-        isOn = true; started = Date(); lastTick = Date(); lastState = ""; lastProbe = .distantPast
+        isOn = true; lastTick = Date(); lastState = ""
         notes.add("Started on iOS \(UIDevice.current.systemVersion)")
         stayAwake()
         let photos = photos ?? PhotoFollower()
@@ -37,7 +37,7 @@ final class SafariShow: ObservableObject {
 
     func stop() {
         guard isOn else { return }
-        isOn = false; isLinked = false
+        isOn = false; isLinked = false; showing = nil
         notes.add("Stopped")
         timer?.invalidate(); timer = nil
         photos?.stop()
@@ -141,64 +141,9 @@ final class SafariShow: ObservableObject {
         let gap = Date().timeIntervalSince(lastTick)
         if gap > 4 { notes.add("iOS held the app for \(Int(gap)) s") }
         lastTick = Date()
-        let state = "\(Self.state), \(show.viewers) TV\(show.viewers == 1 ? "" : "s")"
-        guard state != lastState || Date().timeIntervalSince(lastProbe) > 60 else { return }
-        lastState = state; lastProbe = Date()
-        let after = Int(Date().timeIntervalSince(started))
-        Task {
-            let result = await EncoderCheck.run()
-            notes.add("After \(after / 60) min \(after % 60) s: \(state), 4K video \(result)")
-        }
-    }
-}
-
-/// Whether iOS lets the app compress video right now.
-enum EncoderCheck {
-    static func run() async -> String {
-        let hardware = await attempt(software: false)
-        return hardware.hasPrefix("works") ? hardware : "\(hardware); in software \(await attempt(software: true))"
-    }
-
-    private static func attempt(software: Bool) async -> String {
-        await withCheckedContinuation { done in
-            let once = Once(done)
-            DispatchQueue.global().async { once.finish(encode(software: software)) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 6) { once.finish("hangs") }
-        }
-    }
-
-    private static func encode(software: Bool) -> String {
-        guard let frame = PhotoRenderer.compose(nil) else { return "has no memory" }
-        var wish: CFDictionary?
-        if software {
-            guard #available(iOS 17.4, *) else { return "needs iOS 17.4" }
-            wish = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: false] as CFDictionary
-        }
-        var session: VTCompressionSession?
-        let from = Date()
-        let made = VTCompressionSessionCreate(allocator: nil, width: 3840, height: 2160, codecType: kCMVideoCodecType_H264, encoderSpecification: wish,
-                                              imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
-        guard made == noErr, let session else { return "cannot start (\(made))" }
-        defer { VTCompressionSessionInvalidate(session) }
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        let result = Result()
-        let given = VTCompressionSessionEncodeFrame(session, imageBuffer: frame.buffer, presentationTimeStamp: .zero, duration: .invalid,
-                                                    frameProperties: nil, infoFlagsOut: nil) { status, _, sample in result.set(status == noErr && sample == nil ? -1 : status) }
-        guard given == noErr else { return "is refused (\(given))" }
-        let finished = VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
-        guard finished == noErr, result.value == noErr else { return "fails (\(finished), \(result.value.map(String.init) ?? "no answer"))" }
-        return "works (\(Int(Date().timeIntervalSince(from) * 1000)) ms)"
-    }
-
-    private final class Result: @unchecked Sendable {
-        private let lock = NSLock(); private var status: OSStatus?
-        func set(_ new: OSStatus) { lock.lock(); status = new; lock.unlock() }
-        var value: OSStatus? { lock.lock(); defer { lock.unlock() }; return status }
-    }
-    private final class Once: @unchecked Sendable {
-        private let lock = NSLock(); private var done: CheckedContinuation<String, Never>?
-        init(_ done: CheckedContinuation<String, Never>) { self.done = done }
-        func finish(_ text: String) { lock.lock(); let one = done; done = nil; lock.unlock(); one?.resume(returning: text) }
+        let now = photos.flatMap { $0.isFilm ? "A video" : $0.photo == nil || $0.isRow ? nil : "A photo" }
+        if now != showing { showing = now }
+        if Self.state != lastState { lastState = Self.state; notes.add("Castaway is \(lastState)") }
     }
 }
 
@@ -236,9 +181,9 @@ struct SafariSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Google Photos in Safari (test)").font(.headline)
-            Text("Open a photo in Safari, and only that photo goes to your TV.")
-            Toggle("Show photos I open in Safari", isOn: Binding(get: { safari.isOn }, set: { $0 ? safari.start() : safari.stop() }))
+            Text("Google Photos").font(.headline)
+            Text("Open a photo in Safari, and only that photo goes to your TV. Leave Castaway open in the background.")
+            Toggle("Show photos I open in Safari", isOn: Binding(get: { safari.isOn }, set: { Shared.followsSafari = $0; if $0 { safari.start() } else { safari.stop() } }))
             if safari.isOn {
                 if !safari.isLinked { setup }
                 if safari.isLinked { Label("Safari is connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
@@ -251,7 +196,6 @@ struct SafariSection: View {
                 if refused { Text("iOS did not open Safari. Open Safari yourself and type photos.google.com.").foregroundStyle(.red) }
                 Button("Google shows no photos? Sign in first, then tap the button again") { open("accounts.google.com/ServiceLogin", "the sign-in") }.font(.footnote)
             }
-            NotesView(notes: safari.notes)
         }
     }
 
