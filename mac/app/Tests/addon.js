@@ -60,11 +60,16 @@ const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.r
 });
 
 // The app. Older ones (0.13 and before) do not know "&ahead" or "&row" and refuse them.
-const got = []; let wanted = '', newer = false;
+const got = []; let wanted = '', newer = false, hold = 'old';
 const app = http.createServer((q, r) => {
   const parts = []; q.on('data', (d) => parts.push(d)).on('end', async () => {
     const body = Buffer.concat(parts), seq = +q.headers['x-seq'];
     if (/&(ahead|row)$/.test(q.url) && !newer) return r.writeHead(403).end();
+    if (q.url === '/hold') {
+      if (hold === 'old') return r.writeHead(403).end();
+      if (body.length) hold = String(body) === 'on' ? 'held' : 'free';
+      return r.end(hold);
+    }
     if (q.url.startsWith('/photo') && body[0] === 0xff) { got.push({ what: 'strip', seq, at: Date.now() }); if (process.env.STRIP) fs.writeFileSync(process.env.STRIP, body); }
     else if (q.url.startsWith('/photo')) got.push({ what: 'photo', step: +q.url.match(/step=(\d)/)[1], w: body.readUInt32BE(16), h: body.readUInt32BE(20), seq, at: Date.now() });
     else if (q.url === '/film') got.push({ what: 'film', seq, at: Date.now(), ...JSON.parse(body) });
@@ -127,6 +132,19 @@ async function startFirefox(at) {
     await pause(1500); assert(!got.some((g) => g.what === 'photo'), 'the grid is not a photo');
     const strips = got.filter((g) => g.what === 'strip').length; assert(strips >= 2 && strips <= 4, `drawn only when something changes, not ${strips} times`);
     await open('A', '2880x2160', 'a wide photo');
+    // The button that holds the photo on the TV: only if the app knows it, and gone when the mouse rests.
+    const button = () => browser.run(`() => { const h = document.querySelector('castaway-hold'); return !h || h.style.display === 'none' ? '' : h.shadowRoot.querySelector('button').textContent; }`);
+    const move = `document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))`, click = `document.querySelector('castaway-hold').shadowRoot.querySelector('button').click()`;
+    const says = async (text, what) => { for (let i = 0; await button() !== text; i++) { assert(i < 60, `${what}: the button says "${await button()}"`); await pause(100); } console.log(what); };
+    await browser.run(`() => { ${move} }`); await pause(1300); assert.equal(await button(), '', 'no button with an app that cannot hold');
+    hold = 'free'; await pause(1200); await browser.run(`() => { ${move} }`); await says('Hold on TV', 'the hold button is there');
+    if (process.env.HOLD) await browser.shot(process.env.HOLD);
+    await says('', 'it goes away when the mouse rests');
+    await browser.run(`() => { ${click} }`); await says('Held on TV · Let go', 'held, and says so'); assert.equal(hold, 'held');
+    await pause(3500); assert.equal(await button(), 'Held on TV · Let go', 'it stays in sight while held');
+    if (process.env.HELD) await browser.shot(process.env.HELD);
+    await browser.run(`() => { ${click}; ${move} }`); await says('Hold on TV', 'let go'); assert.equal(hold, 'free');
+    hold = 'held'; await says('Held on TV · Let go', 'held from the app'); hold = 'none'; await says('', 'nothing to hold');
     await until('the next one is loaded ahead', () => asked.some((a) => a.startsWith('P=w3840'))); await pause(1200);
     await open('P', '1620x2160', 'a tall photo keeps its shape', 600); await pause(1200);
     await open('W', '3840x960', 'a very wide photo keeps its shape', 600); await pause(1200);
