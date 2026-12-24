@@ -11,7 +11,7 @@ private let sendFlags = Int32(MSG_NOSIGNAL)
 
 /// A small web server that gives the TV its page and then the live stream.
 ///
-/// `GET /` or `/1234` returns the page. `GET /stream?code=1234` never ends: it is a run of packets,
+/// `GET /` or `/1234` returns the page. `GET /app` returns the app for Android TVs, if there is one. `GET /stream?code=1234` never ends: it is a run of packets,
 /// each one type byte, a 4-byte length, then the data.
 final class StreamServer {
     enum Packet: UInt8 { case codec = 1, setup, video, audio, ping, still }
@@ -30,6 +30,9 @@ final class StreamServer {
     private var setup: [Data] = []
     private var connections = 0, wrongCodes = 0, lockedUntil = Date.distantPast
     private var listener: Int32 = -1
+
+    /// The Android TV app, for installing from this server. Set it before `start`.
+    var tvApp: Data?
 
     /// Called with what a TV reports about itself: how many milliseconds something took it.
     var onReport: ([String: Double]) -> Void = { _ in }
@@ -178,6 +181,9 @@ final class StreamServer {
             return reply(fd, "204 No Content")
         }
         if path == "/" || path.dropFirst().allSatisfy(\.isNumber) { return reply(fd, "200 OK", page) }
+        if path == "/app", let tvApp {
+            return reply(fd, "200 OK", tvApp, type: "application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename=\"Castaway.apk\"")
+        }
         reply(fd, "404 Not Found")
     }
 
@@ -226,8 +232,8 @@ final class StreamServer {
         return line.count == 3 && line[0] == "GET" ? String(line[1]) : nil
     }
 
-    private func reply(_ fd: Int32, _ status: String, _ body: Data = Data()) {
-        let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
+    private func reply(_ fd: Int32, _ status: String, _ body: Data = Data(), type: String = "text/html; charset=utf-8") {
+        let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
         _ = write(fd, Data(head.utf8) + body)
     }
 

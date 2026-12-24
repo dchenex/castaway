@@ -43,6 +43,7 @@ final class Sharer: NSObject, ObservableObject {
         do {
             guard let url = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
             let server = StreamServer(page: try Data(contentsOf: url), code: code, maxBacklog: 16_000_000)
+            server.tvApp = Bundle.main.url(forResource: "projector", withExtension: "apk").flatMap { try? Data(contentsOf: $0) }
             port = try Self.start(server)
             feed = Feed(server: server, quality: quality)
             feed?.sendsSound = sendsSound
