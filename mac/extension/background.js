@@ -61,12 +61,54 @@ async function show({ src, id, seq }, tab) {
   await quick;
 }
 
+// The row of small photos, drawn into a picture as large as the TV, so that every kind of TV can show it.
+const small = new Map();
+function tiny(src, tab) {
+  const key = identity(src);
+  let one = small.get(key);
+  if (!one) {
+    one = {};
+    one.ready = photo(resize(src, 'w1360-h340'), tab).then(createImageBitmap).then((image) => { one.image = image; }, () => { if (small.get(key) === one) small.delete(key); });
+  }
+  small.delete(key); small.set(key, one);
+  if (small.size > 400) small.delete(small.keys().next().value);
+  return one;
+}
+async function strip({ row, at, marked, seq }, tab) {
+  if (await (await toApp('/beat', seq)).text() === 'off') return;
+  const things = row.map(({ src, ratio }) => ({ ratio, one: tiny(src, tab) })), all = Promise.all(things.map((t) => t.one.ready));
+  const W = 3840, H = 2160, tall = 340, gap = 24, top = H - tall - 70;
+  const draw = async (step) => {
+    if (seq !== newest) return;
+    const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d'), wide = things.map(({ ratio, one }) => Math.round(tall * (one.image ? one.image.width / one.image.height : ratio)));
+    g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high';
+    const total = wide.reduce((a, b) => a + b + gap, -gap), before = wide.slice(0, at).reduce((a, b) => a + b + gap, 0);
+    let x = Math.round(total <= W - 2 * gap ? (W - total) / 2 : Math.min(gap, Math.max(W - gap - total, W / 2 - before - wide[at] / 2)));
+    things.forEach(({ one }, i) => {
+      if (x < W && x + wide[i] > 0) {
+        g.fillStyle = '#1c1c1c';
+        if (one.image) g.drawImage(one.image, x, top, wide[i], tall); else g.fillRect(x, top, wide[i], tall);
+        if (marked && i === at) { g.strokeStyle = '#fff'; g.lineWidth = 10; g.strokeRect(x - 5, top - 5, wide[i] + 10, tall + 10); }
+      }
+      x += wide[i] + gap;
+    });
+    await pass(canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), seq, step);
+  };
+  const slow = await Promise.race([all.then(() => false), pause(250).then(() => true)]);
+  if (slow) { await draw(1); await Promise.race([all, pause(5000)]); }
+  await draw(2);
+}
+
 async function handle(message, tab) {
   const { type, seq } = message;
   if (type === 'show') {
     newest = seq; endFilm();
     await api.storage.session.set({ tab });
     await show(message, tab);
+  } else if (type === 'strip') {
+    newest = seq; endFilm();
+    await api.storage.session.set({ tab });
+    await strip(message, tab);
   } else if (type === 'early') {
     const copy = [...kept.values()].find((c) => c.id === message.id);
     if (!copy?.done) return 'none';

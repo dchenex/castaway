@@ -34,7 +34,7 @@
     catch { timers.forEach(clearInterval); return Promise.resolve(null); } // the extension was updated; this copy is done
   }
 
-  let id = null, shown = null;
+  let id = null, shown = null; // `shown`: the photo that went to the TV before the page drew it
   function look() {
     const img = openPhoto(), src = img && address(img), now = openId();
     if (src && current && now === shown && identity(src) !== identity(current)) { // it is on the TV already
@@ -50,12 +50,14 @@
     } else if (document.visibilityState === 'visible' && Date.now() - lastBeat > 2000) {
       lastBeat = Date.now();
       const asked = seq;
-      tell({ type: 'beat', seq: current ? seq : 0 }).then((answer) => {
+      tell({ type: 'beat', seq: current ? seq : stripSeq }).then((answer) => {
+        if (answer === 'resend' && !current) stripKey = '';
         if (answer === 'resend' && current && asked === seq) { view = 'whole'; told = ''; tell({ type: 'show', src: current, id, seq }); }
       });
     }
     neighbours(img);
     film();
+    strip();
   }
 
   const idOf = (a) => a.href.match(/\/photo\/([^/?#]+)(?=[?#]|$)/)?.[1];
@@ -72,6 +74,32 @@
     const a = e.target.closest?.('a[href*="/photo/"]'), src = thumbnail(a);
     if (src && !photoIsOpen()) resting = setTimeout(() => tell({ type: 'likely', src, id: idOf(a) }), 200);
   }, { passive: true });
+
+  // While browsing the grid, the TV has a row of small photos along its bottom: those around the mouse, or in the middle.
+  let mouse = null, stripKey = '', stripSeq = 0, stripAt = 0, drawing = false;
+  document.addEventListener('mousemove', (e) => { mouse = [e.clientX, e.clientY]; }, { passive: true });
+  function strip() {
+    if (photoIsOpen()) { stripKey = ''; stripSeq = 0; return; } // the photo takes its place
+    if (document.visibilityState === 'visible' && (drawing || Date.now() - stripAt < 250)) return;
+    stripAt = Date.now();
+    const tiles = new Map();
+    if (document.visibilityState === 'visible') for (const a of document.querySelectorAll('a[href*="/photo/"]')) {
+      const src = thumbnail(a), box = src && a.querySelector('[style*="background-image"], [data-latest-bg], img').getBoundingClientRect();
+      if (box?.width && box.height) tiles.set(idOf(a), { src, id: idOf(a), box, ratio: box.width / box.height });
+    }
+    const all = [...tiles.values()].sort((a, b) => Math.round(a.box.top - b.box.top) || a.box.left - b.box.left), seen = all.filter((t) => area(t.box));
+    if (!seen.length) {
+      if (stripSeq) tell({ type: 'clear', seq: Date.now() });
+      stripKey = ''; stripSeq = 0; return;
+    }
+    const under = mouse && seen.find(({ box }) => mouse[0] >= box.left && mouse[0] <= box.right && mouse[1] >= box.top && mouse[1] <= box.bottom);
+    const off = ({ box }) => Math.hypot((box.left + box.right - innerWidth) / 2, (box.top + box.bottom - innerHeight) / 2);
+    const at = all.indexOf(under ?? seen.reduce((a, b) => off(b) < off(a) ? b : a)), first = Math.max(0, at - 14);
+    const row = all.slice(first, at + 15).map(({ src, id, ratio }) => ({ src, id, ratio })), key = row.map((t) => t.id).join() + at + !!under;
+    if (key === stripKey) return;
+    stripKey = key; stripSeq = Date.now(); drawing = true;
+    tell({ type: 'strip', row, at: at - first, marked: !!under, seq: stripSeq }).then(() => { drawing = false; });
+  }
 
   // The photos before and after this one: from the grid behind it, or else from what the viewer has loaded.
   let told = '', lastAt = -1, step = 1;
@@ -189,5 +217,5 @@
 
   const timers = [setInterval(look, 100), setInterval(follow, 50)];
   document.addEventListener('visibilitychange', look);
-  addEventListener('pagehide', () => { if (current) tell({ type: 'clear', seq: Date.now() }); current = null; });
+  addEventListener('pagehide', () => { if (current || stripSeq) tell({ type: 'clear', seq: Date.now() }); current = null; stripSeq = 0; });
 })();

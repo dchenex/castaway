@@ -65,7 +65,8 @@ const app = http.createServer((q, r) => {
   const parts = []; q.on('data', (d) => parts.push(d)).on('end', async () => {
     const body = Buffer.concat(parts), seq = +q.headers['x-seq'];
     if (q.url.endsWith('&ahead') && !newer) return r.writeHead(403).end();
-    if (q.url.startsWith('/photo')) got.push({ what: 'photo', step: +q.url.match(/step=(\d)/)[1], w: body.readUInt32BE(16), h: body.readUInt32BE(20), seq, at: Date.now() });
+    if (q.url.startsWith('/photo') && body[0] === 0xff) { got.push({ what: 'strip', seq, at: Date.now() }); if (process.env.STRIP) fs.writeFileSync(process.env.STRIP, body); }
+    else if (q.url.startsWith('/photo')) got.push({ what: 'photo', step: +q.url.match(/step=(\d)/)[1], w: body.readUInt32BE(16), h: body.readUInt32BE(20), seq, at: Date.now() });
     else if (q.url === '/film') got.push({ what: 'film', seq, at: Date.now(), ...JSON.parse(body) });
     else if (q.url.startsWith('/bytes')) got.push({ what: 'bytes', length: body.length, from: +q.url.split('=')[1] });
     else if (!['/want', '/beat'].includes(q.url)) got.push({ what: q.url.slice(1), seq, text: String(body) });
@@ -115,10 +116,13 @@ async function startFirefox(at) {
   const open = async (n, size, what, limit) => {
     const from = got.length; await browser.run(`() => go('${n}')`);
     const hit = await until(what, () => got.slice(from).find((g) => g.what === 'photo' && `${g.w}x${g.h}` === size), limit);
-    await pause(300); shapes(from); return hit;
+    await pause(300); shapes(from); assert(!got.slice(from).some((g) => g.what === 'strip' && g.seq > hit.seq), 'no small photos over a photo'); return hit;
   };
   try {
-    await pause(2500); assert(!got.some((g) => g.what === 'photo'), 'the grid is not a photo');
+    await until('small photos while browsing', () => got.find((g) => g.what === 'strip'));
+    await browser.run(`() => document.dispatchEvent(new MouseEvent('mousemove', { clientX: 150, clientY: innerHeight * 0.6 + 40, bubbles: true }))`);
+    await pause(1500); assert(!got.some((g) => g.what === 'photo'), 'the grid is not a photo');
+    const strips = got.filter((g) => g.what === 'strip').length; assert(strips >= 2 && strips <= 4, `drawn only when something changes, not ${strips} times`);
     await open('A', '2880x2160', 'a wide photo');
     await until('the next one is loaded ahead', () => asked.some((a) => a.startsWith('P=w3840'))); await pause(1200);
     await open('P', '1620x2160', 'a tall photo keeps its shape', 600); await pause(1200);
@@ -133,7 +137,7 @@ async function startFirefox(at) {
     from = got.length; await browser.run(`() => document.querySelector('iframe').contentWindow.postMessage('pause', '*')`);
     await until('pausing it', () => got.slice(from).find((g) => g.what === 'film' && !g.playing));
     await open('B', '2880x2160', 'a photo after the video');
-    from = got.length; await browser.run(`() => go('')`); await until('back to the grid', () => got.slice(from).find((g) => g.what === 'clear'));
+    from = got.length; await browser.run(`() => go('')`); await until('back to the grid', () => got.slice(from).find((g) => g.what === 'clear')); await until('small photos again', () => got.slice(from).find((g) => g.what === 'strip'));
     newer = true; await open('P', '1620x2160', 'a photo again, with the newer app', 600);
     assert(!asked.some((a) => a.startsWith('REFUSED')), asked.join()); assert(!asked.some((a) => /^\w=w3840-h2160-.*\bs\b/.test(a)), asked.join());
     console.log('PASS');
