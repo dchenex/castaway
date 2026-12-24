@@ -7,7 +7,8 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
 (async () => {
   const srv = spawn(bin, [page, a, b], { stdio: ['ignore', 'pipe', 'inherit'] });
   let said = ''; srv.stdout.on('data', (d) => { said += d; });
-  const port = +(await new Promise((r) => srv.stdout.once('data', (d) => r(String(d))))).split(' ')[1];
+  const portOf = (feed) => new Promise((r) => { let all = ''; feed.stdout.on('data', (d) => { all += d; const m = all.match(/port (\d+)\n/); if (m) r(+m[1]); }); });
+  const port = await portOf(srv);
   const base = `http://127.0.0.1:${port}`, browser = await chromium.launch();
   try {
     const tv = await browser.newPage({ viewport: { width: 1280, height: 720 } }), errors = [];
@@ -50,6 +51,14 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     assert(await plays() > before + 7, 'the video must play on below it, against screen savers');
     const second = await browser.newPage(); await second.goto(`${base}/4821`); await second.waitForTimeout(1500);
     assert(await covers(second), 'a TV that joins late must get the photo'); await second.close();
+    // Pages from before 0.19 say no "px=". They would go to the video 6 seconds after a picture came, so they get it again and again.
+    const stills = (headers) => new Promise((ok, no) => http.get(`${base}/stream?code=4821&max=2160`, { headers }, (r) => {
+      let buf = Buffer.alloc(0), n = 0; r.on('error', () => {});
+      r.on('data', (d) => { buf = Buffer.concat([buf, d]); while (buf.length >= 5 && buf.length >= 5 + buf.readUInt32BE(1)) { if (buf[0] === 6) n++; buf = buf.subarray(5 + buf.readUInt32BE(1)); } });
+      setTimeout(() => { r.destroy(); ok(n); }, 8000);
+    }).on('error', no));
+    const [old, app] = await Promise.all([stills({ 'User-Agent': 'Mozilla/5.0 (Web0S; Linux/SmartTV)' }), stills({ 'User-Agent': 'Dalvik/2.1.0' })]);
+    console.log('the kept picture in 8 s, for an old page and for the projector app:', old, app); assert(old >= app + 2, 'an old page must get it again');
     // The device falls asleep and wakes up: the TV must notice, wait, and carry on by itself.
     const panel = (off) => tv.waitForFunction((off) => (document.getElementById('panel').className === 'off') === off, off, { timeout: 25000 });
     srv.kill('SIGSTOP'); await panel(false); srv.kill('SIGCONT'); await panel(true); console.log('reconnected by itself');
@@ -59,6 +68,16 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     const n = await tv.evaluate(() => document.getElementById('video').currentTime); await tv.waitForTimeout(1500);
     assert(await tv.evaluate(() => document.getElementById('video').currentTime) > n, 'the TV already watching is not cut off');
     srv.kill(); await tv.waitForFunction(() => /Waiting for the picture/.test(document.body.innerText) && document.getElementById('panel').className === '', null, { timeout: 8000 });
+    // An updated app has another page. One left open on a TV must fetch it by itself, once.
+    const newer = path.join(require('os').tmpdir(), `newer-${process.pid}.html`);
+    require('fs').writeFileSync(newer, require('fs').readFileSync(page, 'utf8').replace('<title>', '<title>Newer '));
+    let loads = 0; tv.on('load', () => loads++);
+    const updated = spawn(bin, [newer, a, b], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      assert.equal(await portOf(updated), port);
+      await tv.waitForFunction(() => /Newer/.test(document.title) && document.getElementById('panel').className === 'off', null, { timeout: 20000 });
+      await tv.waitForTimeout(3000); assert.equal(loads, 1, 'it must load the new page once'); console.log('an open page updated itself');
+    } finally { updated.kill(); require('fs').unlinkSync(newer); }
     console.log('PASS');
   } finally { await browser.close(); srv.kill(); }
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

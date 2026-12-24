@@ -24,6 +24,7 @@ final class StreamServer {
         var queue: [Data] = [], backlog = 0, needsKey = true, closed = false, maxHeight = 1080, width = 1920
     }
 
+    private let pageVersion: String // so that a page left open on a TV can tell that the app has a newer one
     private let page: Data, code: String, maxBacklog: Int
     private let lock = NSLock()
     private var viewers: [ObjectIdentifier: Viewer] = [:]
@@ -45,6 +46,7 @@ final class StreamServer {
 
     /// `maxBacklog` is how many unsent bytes a slow TV may pile up before the stream skips ahead.
     init(page: Data, code: String, maxBacklog: Int = 4_000_000) {
+        pageVersion = String(page.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }, radix: 16)
         self.page = page; self.code = code; self.maxBacklog = maxBacklog
     }
 
@@ -180,11 +182,11 @@ final class StreamServer {
     }
 
     private func answer(_ fd: Int32) {
-        guard let target = readTarget(fd) else { return reply(fd, "400 Bad Request") }
+        guard let (target, isBrowser) = readTarget(fd) else { return reply(fd, "400 Bad Request") }
         let parts = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         let path = String(parts[0])
         let fields = parts.count > 1 ? parts[1].split(separator: "&").map(String.init) : []
-        if path == "/stream" { return stream(fd, fields) }
+        if path == "/stream" { return stream(fd, fields, isBrowser) }
         if path == "/report" {
             lock.lock(); let refusal = refusal(fields); lock.unlock()
             if let refusal { return reply(fd, refusal) }
@@ -213,7 +215,7 @@ final class StreamServer {
         return "403 Forbidden"
     }
 
-    private func stream(_ fd: Int32, _ fields: [String]) {
+    private func stream(_ fd: Int32, _ fields: [String], _ isBrowser: Bool) {
         let viewer = Viewer(), key = ObjectIdentifier(viewer)
         if fields.contains("max=2160") { viewer.maxHeight = 2160 }
         if let width = fields.first(where: { $0.hasPrefix("px=") }).flatMap({ Int($0.dropFirst(3)) }) { viewer.width = width }
@@ -225,9 +227,17 @@ final class StreamServer {
         if let refusal { return reply(fd, refusal) }
         defer { lock.lock(); viewers[key] = nil; lock.unlock() }
 
-        guard write(fd, Data("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".utf8)) else { return }
+        guard write(fd, Data("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nX-Page: \(pageVersion)\r\nConnection: close\r\n\r\n".utf8)) else { return }
         onNeedsKeyFrame()
+        // A page from before 0.19, still open on a TV, goes to the video 6 seconds after a picture came. Sending it again starts that over.
+        let isOld = isBrowser && !fields.contains { $0.hasPrefix("px=") }
+        var repeated = Date()
         while true {
+            if isOld, Date().timeIntervalSince(repeated) > 3 {
+                repeated = Date()
+                lock.lock(); let picture = kept; lock.unlock()
+                if let picture { guard write(fd, picture) else { return } }
+            }
             viewer.ready.lock()
             if viewer.queue.isEmpty && !viewer.closed { _ = viewer.ready.wait(until: Date().addingTimeInterval(1)) }
             let batch = viewer.queue, closed = viewer.closed
@@ -240,7 +250,7 @@ final class StreamServer {
         }
     }
 
-    private func readTarget(_ fd: Int32) -> String? {
+    private func readTarget(_ fd: Int32) -> (target: String, isBrowser: Bool)? {
         var head = Data(), chunk = [UInt8](repeating: 0, count: 2048)
         while head.range(of: Data("\r\n\r\n".utf8)) == nil {
             let n = recv(fd, &chunk, chunk.count, 0)
@@ -248,7 +258,8 @@ final class StreamServer {
             head.append(contentsOf: chunk[0..<n])
         }
         let line = String(decoding: head.prefix { $0 != 13 }, as: UTF8.self).split(separator: " ")
-        return line.count == 3 && line[0] == "GET" ? String(line[1]) : nil
+        let isBrowser = String(decoding: head, as: UTF8.self).lowercased().contains("\r\nuser-agent: mozilla") // the projector app is none
+        return line.count == 3 && line[0] == "GET" ? (String(line[1]), isBrowser) : nil
     }
 
     private func reply(_ fd: Int32, _ status: String, _ body: Data = Data(), type: String = "text/html; charset=utf-8") {

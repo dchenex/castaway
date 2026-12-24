@@ -55,8 +55,8 @@ const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.r
   if (!m || !signedIn) { asked.push('REFUSED ' + host + q.url); return r.writeHead(403).end(); }
   asked.push(m[1] + '=' + m[2]);
   if (/^m\d+$/.test(m[2])) return m[1] === 'V' && m[2] === 'm22' ? r.writeHead(302, { Location: 'https://rr3---sn-test.googlevideo.com/videoplayback?itag=22' }).end() : r.writeHead(404).end();
-  const large = m[2].startsWith('w3840');
-  setTimeout(() => r.writeHead(200, { 'Content-Type': 'image/png' }).end(png(...sized(things[m[1]], m[2]))), large ? 800 : 60);
+  const large = m[2].startsWith('w3840'), slow = m[1] === 'B' && m[2].startsWith('w1360'); // one small photo takes long
+  setTimeout(() => r.writeHead(200, { 'Content-Type': 'image/png' }).end(png(...sized(things[m[1]], m[2]))), large ? 800 : slow ? 3000 : 60);
 });
 
 // The app. Older ones (0.13 and before) do not know "&ahead" or "&row" and refuse them.
@@ -120,7 +120,10 @@ async function startFirefox(at) {
   };
   try {
     await until('small photos while browsing', () => got.find((g) => g.what === 'strip'));
+    const before = got.length;
     await browser.run(`() => document.dispatchEvent(new MouseEvent('mousemove', { clientX: 150, clientY: innerHeight * 0.6 + 40, bubbles: true }))`);
+    const moved = await until('the row moves on without waiting for a slow one', () => got.slice(before).find((g) => g.what === 'strip' && g.seq > got.find((s) => s.what === 'strip').seq), 1200);
+    await until('which is filled in later', () => got.filter((g) => g.what === 'strip' && g.seq === moved.seq).length === 2);
     await pause(1500); assert(!got.some((g) => g.what === 'photo'), 'the grid is not a photo');
     const strips = got.filter((g) => g.what === 'strip').length; assert(strips >= 2 && strips <= 4, `drawn only when something changes, not ${strips} times`);
     await open('A', '2880x2160', 'a wide photo');
