@@ -163,7 +163,7 @@ async function startZen(at) {
     await page.evaluate(() => go('C')); await expect('C sharp', 'open another');
     // Held on the TV: nothing that happens in the browser may show there.
     const hold = async () => {
-      await page.evaluate(() => { document.querySelector('castaway-hold').shadowRoot.querySelector('button').click(); });
+      await page.evaluate(() => { document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); document.querySelector('castaway-hold').shadowRoot.querySelector('button').click(); });
       await page.waitForTimeout(300);
     }, stays = async (what, ms = 1500) => { for (const from = Date.now(); Date.now() - from < ms;) { assert.equal(await seen(), 'C sharp', `held: ${what}`); assert(await isPicture()); await tv.waitForTimeout(50); } console.log('held:', what); };
     await page.waitForTimeout(1500); await hold();
