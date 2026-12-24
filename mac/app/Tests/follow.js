@@ -177,7 +177,7 @@ async function startZen(at) {
     await page.evaluate(() => go('C')); await expect('C sharp', 'and following again');
     if (session.muted) { // with sound switched off; the TV page comes back by itself after the app restarts
       const restart = (sound) => execSync(`pkill -x WiFiScreenShare; sleep 1; defaults write com.example.wifiscreenshare sendsSound -bool ${sound}; open /tmp/try/Castaway.app`);
-      restart(false); await tv.waitForFunction(() => document.getElementById('panel').className === '', null, { timeout: 15000 });
+      const again = tv.waitForRequest(/\/stream\?/, { timeout: 15000 }); restart(false); await again; // the page keeps its photo up meanwhile
       await expect('C sharp', 'the app restarted', 25000);
       await page.evaluate(() => film()); await expect('A', 'a video without sound');
       await tv.evaluate(() => { window.loudest = 0; }); await page.waitForTimeout(2000);

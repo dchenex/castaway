@@ -30,6 +30,8 @@ p{max-width:75vw}
   try { if (Player.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
   var stats = window.stats = { seeks: 0, audioPlayed: 0, audioResyncs: 0, audioDropped: 0, segments: 0 };
 
+  function connected() { return 'Connected to ' + from + '. Choose what to share there.'; }
+  function waitingText() { return 'Waiting for the picture from ' + from + '. Start sharing there.'; }
   function show(text) { if (shownId) return; $('panel').className = ''; $('status').textContent = text; }
 
   // The picture starts by itself. Browsers allow full screen and sound only after a press.
@@ -72,22 +74,23 @@ p{max-width:75vw}
     video.src = URL.createObjectURL(source);
     source.addEventListener('sourceopen', feed);
     fetch('/stream?code=' + encodeURIComponent(code) + '&max=' + max + '&px=' + Math.round(Math.max(screen.width, innerWidth) * (window.devicePixelRatio || 1))).then(function (r) {
-      if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
+      if (r.status === 403) { uncover(); show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
       var now = r.headers.get('X-Page'); // which page the app has
       if (version && now && now !== version) return location.reload(); // the app was updated while this one was open
-      version = now; heard = Date.now();
-      show('Connected to ' + from + '. Choose what to share there.');
+      version = now; heard = Date.now(); if (shownId) back = heard;
+      show(connected());
       hidden();
       return read(r.body.getReader(), me);
     }).catch(function () { retry(me, 2000); });
   }
   function retry(me, delay) {
     if (me !== run) return;
-    run++; heard = 0; firstData = 0; uncover();
+    run++; heard = 0; firstData = 0; back = 0;
+    if (shownId && !lost) lost = Date.now(); // the photo stays up while this lasts only a moment
     video.removeAttribute('src'); video.load(); // do not leave an old picture up
-    if (delay === 2000) show('Waiting for the picture from ' + from + '. Start sharing there.');
+    if (delay === 2000) show(waitingText());
     setTimeout(connect, delay);
   }
 
@@ -127,6 +130,7 @@ p{max-width:75vw}
   function picture(data) {
     var view = new DataView(data.buffer, data.byteOffset), id = view.getUint32(0);
     if (data.length === 12) { if (id === shownId || (next && id === next.id) || loading === id) { ends[id] = view.getFloat64(4); marked = Date.now(); } return; }
+    lost = back = 0; delete ends[id];
     next = { id: id, came: Date.now(), url: URL.createObjectURL(new Blob([data.subarray(12)], { type: 'image/jpeg' })) };
     if (loading === false) load();
   }
@@ -150,7 +154,14 @@ p{max-width:75vw}
   function hidden() { if (document.hidden !== undefined) report('hidden=' + (document.hidden ? 1 : 0)); }
   document.addEventListener('visibilitychange', function () { if (heard) hidden(); });
   function report(text) { fetch('/report?code=' + encodeURIComponent(code) + '&' + text + (/web0s/i.test(navigator.userAgent) ? '&lg=1' : '')).catch(function () {}); }
-  function uncover() { still.style.display = 'none'; shownId = 0; }
+  function uncover() { still.style.display = 'none'; shownId = 0; lost = back = 0; }
+  // The app sends the photo again as soon as this page is back. If none comes, it has another one or none, and nobody knows which.
+  var lost = 0, back = 0;
+  setInterval(function () {
+    var isBack = back && Date.now() - back > 3000;
+    if (!isBack && !(lost && Date.now() - lost > 15000)) return;
+    uncover(); show(isBack ? connected() : waitingText());
+  }, 250);
   setInterval(function () {
     if (!shownId || loading !== false) return;
     if (ends[shownId] === undefined) return; // stays

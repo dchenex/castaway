@@ -54,7 +54,7 @@ print("the clips say:", clips.map(\.p.colours)); fflush(stdout)
 let mux = FMP4Writer(), began = Date()
 func now() -> Double { Date().timeIntervalSince(began) + 5000 }
 var tick = 0, phase = 0.0, audioAt = now(), at = 0, which = 0
-while Date().timeIntervalSince(began) < 120 {
+while Date().timeIntervalSince(began) < 200 {
     Thread.sleep(forTimeInterval: max(0, Double(tick) / 30 - Date().timeIntervalSince(began))); tick += 1
     let t = Date().timeIntervalSince(began)
     // Turn the phone every 8 seconds; slow to 6 pictures a second for a while, like a still screen.

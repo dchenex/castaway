@@ -40,6 +40,9 @@ final class PhotoFollower: ObservableObject {
     var still: (_ id: UInt32, _ copy: Data) -> Void = { _, _ in }
     /// Takes that away once the TV has reached what `show` sent at `time`.
     var uncover: (_ time: Double) -> Void = { _ in }
+    /// On the iPhone, the app's own photos can be held too. Nothing here goes to the TV then.
+    var otherHold: (isOn: () -> Bool, letGo: () -> Void)?
+    private var isHeldElsewhere: Bool { otherHold?.isOn() == true }
     /// Whether anyone sees what is sent.
     var hasTV: () -> Bool = { true }
     /// Whether a TV gains from pictures larger than 1080p.
@@ -89,6 +92,9 @@ final class PhotoFollower: ObservableObject {
         }
     }
 
+    /// Shows what is open again, after something else was on the TV.
+    func again() { if isOn { draw() } }
+
     /// What is open has changed.
     private func changed() { if hold == nil { draw() } }
 
@@ -111,8 +117,8 @@ final class PhotoFollower: ObservableObject {
         if case .note(let text) = message { noted(text); return "ok" }
         #endif
         if case .hold(let on) = message {
-            if let on { setHold(on) }
-            return isHeld ? "held" : canHold && hasTV() ? "free" : "none"
+            if on == false, isHeldElsewhere { otherHold?.letGo() } else if let on { setHold(on) }
+            return isHeld || isHeldElsewhere ? "held" : canHold && hasTV() ? "free" : "none"
         }
         guard isOn else { return "off" }
         switch message {
@@ -145,7 +151,7 @@ final class PhotoFollower: ObservableObject {
             guard new >= number else { return "old" }
             if new > number { number = new; step = 0; original = nil; view = nil; isRow = false }
             lastFilm = Date(); filmNumber = new
-            if isHeld { return "quiet" }
+            if isHeld || isHeldElsewhere { return "quiet" }
             if film?.isSame(now) != true {
                 film?.stop()
                 var isFirst = true
