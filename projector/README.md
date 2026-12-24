@@ -18,6 +18,14 @@ code once. Press OK while a picture is showing to see its size and the output si
 
 `castaway://192.168.1.20:8080/4821` opens the app straight to a Mac.
 
+## The 4K check
+
+Press OK twice while a picture is showing, or choose **4K check** while the app looks for the Mac. It shows one test
+card in five ways: as video, drawn by the app, drawn in video colors, as a JPEG file given to the video chip, and
+as a menu (always 1080p on these devices). On a way that really reaches the screen in 4K, all three boxes look equally
+bright; the outer two turn darker when pixels were lost. Android has no way for an app to find this out by itself.
+`Tests/cards.py` draws the cards.
+
 ## Work on it
 
 `build.sh` needs only the Android SDK and writes `Castaway.apk`, which is kept in the repository because the Mac

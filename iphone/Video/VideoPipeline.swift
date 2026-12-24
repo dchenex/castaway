@@ -67,7 +67,7 @@ final class VideoPipeline {
     /// The latest error of the encoder since the last complete picture, or 0.
     var error: Int { muxLock.lock(); defer { muxLock.unlock() }; return trouble }
     /// How the video is labelled for the TV.
-    var label: String { muxLock.lock(); defer { muxLock.unlock() }; return parameters.map { "\($0.codec) \($0.width)x\($0.height)" } ?? "none yet" }
+    var label: String { muxLock.lock(); defer { muxLock.unlock() }; return parameters.map { "\($0.codec) \($0.width)x\($0.height), \($0.colours)" } ?? "none yet" }
 
     func requestKeyFrame() { queue.async { self.needsKey = true } }
 
@@ -201,6 +201,10 @@ final class VideoPipeline {
         set(kVTCompressionPropertyKey_ExpectedFrameRate, quality.fps as CFNumber)
         set(kVTCompressionPropertyKey_AverageBitRate, quality.bitrate as CFNumber)
         set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 4 as CFNumber)
+        // The colours follow BT.709. Said out loud, because some TVs take 4K without a word to be BT.2020.
+        // Not the transfer function: photos and screens come labelled sRGB, and the encoder would darken them to convert.
+        set(kVTCompressionPropertyKey_ColorPrimaries, kCMFormatDescriptionColorPrimaries_ITU_R_709_2)
+        set(kVTCompressionPropertyKey_YCbCrMatrix, kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2)
         VTCompressionSessionPrepareToEncodeFrames(session)
         encoder = session
         encoderSize = (width, height)

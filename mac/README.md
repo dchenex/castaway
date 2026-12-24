@@ -43,7 +43,7 @@ out. `mac/release.sh check <branch>` builds and tests what is on GitHub under th
 `mac/release.sh publish <branch>` moves `main` to it and makes the tested build the newest
 [release](https://github.com/dchenex/castaway/releases). A push to `main` alone publishes nothing. Raise
 `CFBundleShortVersionString` in `app/Info.plist` for a new version name, and `version` in both
-extension manifests when the extension changes. The build number counts up by itself.
+extension manifests when the extension changes. `app/Tests/look.sh` measures what the app does to a picture on its way to the TV. The build number counts up by itself.
 
 While a TV shows something from this Mac, the window has a red **On your TV now** banner, the menu bar
 says **On TV** and the Dock icon has a badge.
