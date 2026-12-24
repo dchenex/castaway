@@ -45,6 +45,9 @@ out. `mac/release.sh check <branch>` builds and tests what is on GitHub under th
 `CFBundleShortVersionString` in `app/Info.plist` for a new version name, and `version` in both
 extension manifests when the extension changes. The build number counts up by itself.
 
+While a TV shows something from this Mac, the window has a red **On your TV now** banner, the menu bar
+says **On TV** and the Dock icon has a badge.
+
 If macOS asks about the local network, screen recording or incoming connections, allow them.
 
 ## Without the app (Windows or older Macs)

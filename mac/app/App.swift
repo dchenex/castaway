@@ -3,9 +3,16 @@ import SwiftUI
 @main
 struct WiFiScreenShareApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @StateObject private var sharer = Sharer()
+
     var body: some Scene {
-        Window("Castaway", id: "main") { ContentView() }.windowResizability(.contentSize)
+        Window("Castaway", id: "main") { ContentView(sharer: sharer) }.windowResizability(.contentSize)
             .commands { CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } } }
+        MenuBarExtra {
+            MenuBarMenu(sharer: sharer)
+        } label: { // the menu bar is in sight while the browser is in front
+            HStack { Image(systemName: sharer.stage == .live ? "tv.fill" : "tv"); if sharer.stage == .live { Text("On TV") } }
+        }
     }
 }
 
@@ -17,10 +24,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct ContentView: View {
-    @StateObject private var sharer = Sharer()
+    @ObservedObject var sharer: Sharer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
+            StageBanner(stage: sharer.stage, detail: sharer.status)
+            if sharer.needsPermission {
+                Button("Open Screen Recording settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                }
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text("1. Open the page on your TV").font(.headline)
                 TVList(tvs: sharer.tvs, send: sharer.send)
@@ -49,16 +62,52 @@ struct ContentView: View {
                 }
             }
             Divider()
-            Text(sharer.status).fixedSize(horizontal: false, vertical: true)
-            if sharer.needsPermission {
-                Button("Open Screen Recording settings") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-                }
-            }
-            Divider()
             UpdateView()
         }
         .padding(24).frame(width: 460, alignment: .leading)
+    }
+}
+
+/// Says at a glance whether a TV is showing something from this Mac.
+struct StageBanner: View {
+    let stage: Sharer.Stage, detail: String
+
+    private var look: (title: String, symbol: String, colour: Color) {
+        switch stage {
+        case .live: ("On your TV now", "dot.radiowaves.left.and.right", .red)
+        case .ready: ("Nothing on your TV", "tv", Color.secondary.opacity(0.15))
+        case .noTV: ("No TV connected", "tv.slash", Color.secondary.opacity(0.15))
+        case .off: ("Not streaming", "stop.circle", Color.secondary.opacity(0.15))
+        case .problem: ("Something is wrong", "exclamationmark.triangle.fill", Color.orange.opacity(0.3))
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: look.symbol).font(.title).symbolEffect(.pulse, isActive: stage == .live).frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(look.title).font(.title3.bold())
+                Text(detail).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(stage == .live ? Color.white : Color.primary)
+        .padding(12).background(look.colour, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct MenuBarMenu: View {
+    @ObservedObject var sharer: Sharer
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text(sharer.status)
+        if sharer.isSharing || sharer.isFollowing { Button("Stop") { sharer.stop() } }
+        else { Button("Show photos I open") { sharer.follow() } }
+        Divider()
+        Button("Open Castaway") { openWindow(id: "main"); NSApp.activate() }
+        Button("Quit Castaway") { NSApp.terminate(nil) }
     }
 }
 

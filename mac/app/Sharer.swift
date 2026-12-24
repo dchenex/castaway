@@ -7,6 +7,11 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var addresses: [String] = []
     @Published private(set) var isSharing = false
     @Published private(set) var status = "Starting…"
+    /// Whether a TV shows something from this Mac right now, and if not, why.
+    enum Stage { case live, ready, noTV, off, problem }
+    @Published private(set) var stage = Stage.off {
+        didSet { if stage != oldValue { NSApp?.dockTile.badgeLabel = stage == .live ? "TV" : nil } }
+    }
     @Published private(set) var needsPermission = false
 
     @Published private(set) var isFollowing = false
@@ -180,14 +185,17 @@ final class Sharer: NSObject, ObservableObject {
         let text: String
         if let problem = problem ?? photos.problem { text = problem }
         else if isFollowing {
-            text = tvs == 0 ? "Waiting for a TV to open the address…"
+            text = tvs == 0 ? "Send Castaway to your TV below, or open the address there."
                 : photos.isFilm ? "Playing this video on \(tvs) TV\(tvs == 1 ? "" : "s")."
                 : photos.isRow ? "Showing small photos on \(tvs) TV\(tvs == 1 ? "" : "s") while you browse."
-                : photos.photo != nil ? "Showing this photo on \(tvs) TV\(tvs == 1 ? "" : "s")." : "Your TV is black until you open a photo in Google Photos."
+                : photos.photo != nil ? "Showing this photo on \(tvs) TV\(tvs == 1 ? "" : "s")." : "Your TV is connected and black. Open a photo or video in Google Photos."
         }
-        else if isSharing { text = tvs == 0 ? "Sharing. Waiting for a TV to open the address…" : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
-        else { text = tvs == 0 ? "Not sharing." : "Your TV is connected. Choose what to show." }
+        else if isSharing { text = tvs == 0 ? "Your screen is ready to show. Send Castaway to your TV below, or open the address there." : "Showing on \(tvs) TV\(tvs == 1 ? "" : "s")\(feed?.video.sentSize.map { " at \($0.width) × \($0.height)" } ?? "")." }
+        else { text = tvs == 0 ? "Choose what to show below." : "Your TV is connected. Choose what to show." }
         if text != status { status = text }
+        let shows = isSharing || isFollowing && (photos.isFilm || photos.photo != nil)
+        let current: Stage = (problem ?? photos.problem) != nil ? .problem : !isSharing && !isFollowing ? .off : tvs == 0 ? .noTV : shows ? .live : .ready
+        if current != stage { stage = current }
         keepAwake(isSharing || photos.photo != nil || photos.isFilm)
     }
 }
