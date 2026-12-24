@@ -50,18 +50,27 @@ final class SafariShow: ObservableObject {
     /// The same as the Mac app does with a photo from its browser.
     private func connect(_ photos: PhotoFollower) {
         photos.rests = 6
+        photos.hasTV = { [weak self] in (self?.show.viewers ?? 0) > 0 }
+        photos.otherHold = (isOn: { [weak self] in self?.show.holdsOwn == true }, letGo: { [weak self] in self?.show.letGo() })
+        show.safariHolds = { [weak photos] in photos?.isHeld == true }
+        show.letGoSafari = { [weak photos] in photos?.setHold(false) }
+        show.showSafari = { [weak photos] in
+            guard let photos, photos.isOn else { return false }
+            photos.again()
+            return true
+        }
         photos.show = { [weak self, weak photos] picture, orientation, isNew in
             let time = CMClockGetTime(CMClockGetHostTimeClock())
-            guard let self, !self.show.isInFront else { return time.seconds }
+            guard let self, !self.show.isInFront, !self.show.holdsOwn else { return time.seconds }
             self.show.video?.capture(picture, orientation: orientation, time: time, now: photos?.isFilm == false, whole: isNew)
             return time.seconds
         }
         photos.still = { [weak self] id, copy in
-            guard let show = self?.show, !show.isInFront else { return }
+            guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
             show.server?.sendStill(copy, id: id)
         }
         photos.uncover = { [weak self] time in
-            guard let show = self?.show, !show.isInFront else { return }
+            guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
             show.server?.showVideo(from: show.video?.streamTime(time) ?? .infinity)
         }
         photos.drawsLarge = { [weak self] in self?.show.server?.drawsLarge == true }
@@ -148,7 +157,7 @@ final class SafariShow: ObservableObject {
         let gap = Date().timeIntervalSince(lastTick)
         if gap > 4 { notes.add("iOS held the app for \(Int(gap)) s") }
         lastTick = Date()
-        let now = photos.flatMap { $0.isFilm ? "A video" : $0.photo == nil || $0.isRow ? nil : "A photo" }
+        let now = photos.flatMap { $0.isFilm ? "A video" : $0.shown.photo == nil || $0.shown.isRow ? nil : "A photo" }
         if now != showing { showing = now }
         if Self.state != lastState { lastState = Self.state; notes.add("Castaway is \(lastState)") }
     }

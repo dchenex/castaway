@@ -145,6 +145,9 @@ async function handle(message, tab) {
   } else if (type === 'details') {
     const p = await kept.get(identity(open.src || ''))?.photo.catch(() => null), size = p && await createImageBitmap(p).catch(() => null);
     return [`4K copy: ${p ? `${size?.width}x${size?.height}, ${Math.round(p.size / 1000)} kB, ${p.type}` : 'none'}`, `loaded ahead: ${[...kept.values()].filter((c) => c.done).length} of ${kept.size}`, ...notes].join('\n');
+  } else if (type === 'hold') {
+    const answer = await toApp('/hold', 0, message.set);
+    return answer.ok ? answer.text() : 'none'; // app 0.20 or older
   } else if (type === 'beat') {
     if (!film) await hush(tab, false);
     return (await toApp('/beat', seq)).text();

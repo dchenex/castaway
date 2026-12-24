@@ -25,6 +25,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Castaway").font(.largeTitle.bold())
                 banner
+                if show.isHolding { HoldButton(show: show) }
                 if safari.isInstalled == false { SafariSection(safari: safari) } // nothing works before that
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Your TV").font(.headline)
@@ -64,6 +65,7 @@ struct ContentView: View {
     private var banner: some View {
         let look: (title: String, detail: String, symbol: String, isLive: Bool) =
             if let problem = show.problem ?? show.trouble { ("Something is wrong", problem, "exclamationmark.triangle.fill", false) }
+            else if show.viewers > 0, show.isHolding { ("Held on your TV", "It stays there while you look around.", "pin.fill", true) }
             else if show.viewers > 0, let showing = safari.showing { ("On your TV now", "\(showing) from Safari", "dot.radiowaves.left.and.right", true) }
             else if show.viewers > 0 { ("Nothing on your TV", "It is connected. Choose what to show.", "tv", false) }
             else { ("No TV connected", "Open Castaway on your TV below.", "tv.slash", false) }

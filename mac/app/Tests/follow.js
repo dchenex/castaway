@@ -161,6 +161,20 @@ async function startZen(at) {
     assert.equal(await post({}), 403); assert.equal(await post({ Origin: 'https://evil.example' }), 403); assert.equal(await seen(), 'B sharp', 'websites cannot control the TV');
     await page.evaluate(() => go('')); await expect('black', 'back to the grid');
     await page.evaluate(() => go('C')); await expect('C sharp', 'open another');
+    // Held on the TV: nothing that happens in the browser may show there.
+    const hold = async () => {
+      await page.evaluate(() => { document.querySelector('castaway-hold').shadowRoot.querySelector('button').click(); });
+      await page.waitForTimeout(300);
+    }, stays = async (what, ms = 1500) => { for (const from = Date.now(); Date.now() - from < ms;) { assert.equal(await seen(), 'C sharp', `held: ${what}`); assert(await isPicture()); await tv.waitForTimeout(50); } console.log('held:', what); };
+    await page.waitForTimeout(1500); await hold();
+    await page.evaluate(() => go('B')); await stays('another photo'); await page.evaluate(() => go('')); await stays('the grid', 4500);
+    await page.evaluate(() => film()); await stays('a video'); if (session.muted) assert.equal(await session.muted(), false, 'a private video keeps its sound');
+    await page.evaluate(() => go('A')); await stays('a photo after it'); await page.evaluate(() => zoom(-50, -50)); await stays('zoom'); await page.evaluate(() => zoom());
+    const late = await plain.newPage(); await late.goto(`http://127.0.0.1:8080/${code}`); await late.waitForFunction(() => document.getElementById('still').style.display === 'block', null, { timeout: 5000 });
+    const colour = await late.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(document.getElementById('still'), 400, 400, 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; });
+    assert(colour[2] > 150 && colour[0] < 50, `held: a page opened meanwhile must show the same, not ${colour}`); await late.close(); console.log('held: a page opened meanwhile');
+    await page.waitForTimeout(500); await hold(); await expect('A sharp', 'let go: what is open now', 5000);
+    await page.evaluate(() => go('C')); await expect('C sharp', 'and following again');
     if (session.muted) { // with sound switched off; the TV page comes back by itself after the app restarts
       const restart = (sound) => execSync(`pkill -x WiFiScreenShare; sleep 1; defaults write com.example.wifiscreenshare sendsSound -bool ${sound}; open /tmp/try/Castaway.app`);
       restart(false); await tv.waitForFunction(() => document.getElementById('panel').className === '', null, { timeout: 15000 });
