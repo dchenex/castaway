@@ -60,14 +60,17 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     const [old, app] = await Promise.all([stills({ 'User-Agent': 'Mozilla/5.0 (Web0S; Linux/SmartTV)' }), stills({ 'User-Agent': 'Dalvik/2.1.0' })]);
     console.log('the kept picture in 8 s, for an old page and for the projector app:', old, app); assert(old >= app + 2, 'an old page must get it again');
     // The device falls asleep and wakes up: the TV must notice, wait, and carry on by itself.
-    const panel = (off) => tv.waitForFunction((off) => (document.getElementById('panel').className === 'off') === off, off, { timeout: 25000 });
+    const panel = (off) => tv.waitForFunction((off) => (document.getElementById('panel').className === 'off') === off, off, { timeout: 30000 });
+    srv.kill('SIGSTOP'); // for a moment, long enough for the page to connect again: the photo must not blink
+    for (const from = Date.now(); Date.now() - from < 11000;) { await tv.waitForTimeout(100); assert(await covers(tv), 'a photo must stay up while the connection is gone for a moment'); }
+    srv.kill('SIGCONT'); for (let i = 0; i < 50; i++) { await tv.waitForTimeout(100); assert(await covers(tv), 'and when it is back'); }
     srv.kill('SIGSTOP'); await panel(false); srv.kill('SIGCONT'); await panel(true); console.log('reconnected by itself');
     assert.equal(await get(`${base}/etc/passwd`), 404);
     for (let i = 0; i < 5; i++) assert.equal(await get(`${base}/stream?code=1111`), 403);
     assert.equal(await get(`${base}/stream?code=4821`), 429, 'guessing must lock out');
     const n = await tv.evaluate(() => document.getElementById('video').currentTime); await tv.waitForTimeout(1500);
     assert(await tv.evaluate(() => document.getElementById('video').currentTime) > n, 'the TV already watching is not cut off');
-    srv.kill(); await tv.waitForFunction(() => /Waiting for the picture/.test(document.body.innerText) && document.getElementById('panel').className === '', null, { timeout: 8000 });
+    srv.kill(); await tv.waitForFunction(() => /Waiting for the picture/.test(document.body.innerText) && document.getElementById('panel').className === '', null, { timeout: 22000 });
     // An updated app has another page. One left open on a TV must fetch it by itself, once.
     const newer = path.join(require('os').tmpdir(), `newer-${process.pid}.html`);
     require('fs').writeFileSync(newer, require('fs').readFileSync(page, 'utf8').replace('<title>', '<title>Newer '));
