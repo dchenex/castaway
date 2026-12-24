@@ -12,7 +12,7 @@
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     const now = path();
-    if (now === last || count >= 40) return;
+    if (now === last || count >= 8) return;
     last = now; count++;
     setTimeout(() => {
       const text = `address ${now}, links to photos ${document.querySelectorAll('a[href*="/photo/"]').length}, images ${document.images.length}. In the middle: `

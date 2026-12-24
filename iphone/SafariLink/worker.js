@@ -67,4 +67,5 @@ ext.runtime.onMessage.addListener((message, sender) => {
   }, 4000);
 });
 
+globalThis.isPhone = true;
 importScripts('background.js');
