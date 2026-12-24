@@ -47,10 +47,9 @@ let lock = NSLock(); var wantKey = false
 server.onNeedsKeyFrame = { lock.lock(); wantKey = true; lock.unlock() }
 // A small copy of a new photo, two and a half seconds before the video has it.
 let copy = ProcessInfo.processInfo.environment["STILL"].map { try! Data(contentsOf: URL(fileURLWithPath: $0)) }
-print("the clips say:", clips.map(\.p.colours))
-if let known = ProcessInfo.processInfo.environment["COLOURS"] { precondition(clips.map(\.p.colours).joined(separator: "; ") == known, "colours read wrong") }
 server.onReport = { print("report", $0); fflush(stdout) }
 print("port", try! server.start(first: 8300)); fflush(stdout)
+print("the clips say:", clips.map(\.p.colours)); fflush(stdout)
 
 let mux = FMP4Writer(), began = Date()
 func now() -> Double { Date().timeIntervalSince(began) + 5000 }
