@@ -6,11 +6,15 @@ extension LGTV {
         guard let own = wifiAddress(), let dot = own.lastIndex(of: ".") else { return ([], false) }
         let hosts = (1...254).map { "\(own[...dot])\($0)" }.filter { $0 != own }
         let (open, refused) = PortScan.open(hosts, ports: [3001, 3000]) // where LG TVs take orders
-        let question = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: \(service)\r\n\r\n"
         let tvs = open.compactMap { host, ports -> TVs.TV? in
-            if let tv = PortScan.ask(host, port: 1900, question).flatMap({ read($0, from: host) }) { return tv }
+            // Asked alone, the way the standard says for one device, and then the way everybody is asked.
+            for to in ["\(host):1900\r\n", "239.255.255.250:1900\r\nMX: 1\r\n"] {
+                let question = "M-SEARCH * HTTP/1.1\r\nHOST: \(to)MAN: \"ssdp:discover\"\r\nST: \(service)\r\n\r\n"
+                if let tv = PortScan.ask(host, port: 1900, question).flatMap({ read($0, from: host) }) { return tv }
+            }
             // It did not say what it is. Newer LG TVs have the first port; anything might have only the second.
-            return ports.contains(3001) ? TVs.TV(id: host, kind: .lg, name: "TV at \(host)", host: host, key: nil) : nil
+            guard ports.contains(3001) else { return nil }
+            return TVs.TV(id: host, kind: .lg, name: open.count > 1 ? "LG TV (\(host))" : "LG TV", host: host, key: nil)
         }
         return (tvs, refused)
     }
