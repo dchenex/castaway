@@ -30,6 +30,7 @@ final class StreamServer {
     private var viewers: [ObjectIdentifier: Viewer] = [:]
     private var setup: [Data] = []
     private var kept: Data?, keptID: UInt32 = 0 // the picture that covers the video, for TVs that join later
+    private var oldApps = 0, stopped = false
     private var connections = 0, wrongCodes = 0, lockedUntil = Date.distantPast
     private var listener: Int32 = -1
 
@@ -55,6 +56,9 @@ final class StreamServer {
 
     /// Whether a TV draws pages with more dots than 1920 across, so that a larger picture shows more.
     var drawsLarge: Bool { lock.lock(); defer { lock.unlock() }; return viewers.values.contains { $0.width > 1920 } }
+
+    /// Whether a projector runs our app from before version 3, which cannot show photos as pictures. It shows a note to update it.
+    var hasOldApp: Bool { lock.lock(); defer { lock.unlock() }; return oldApps > 0 }
 
     var viewerCount: Int { lock.lock(); defer { lock.unlock() }; return viewers.count }
 
@@ -94,11 +98,14 @@ final class StreamServer {
 
     func stop() {
         if listener >= 0 { shutdown(listener, Int32(SHUT_RDWR)); close(listener); listener = -1 }
-        lock.lock(); let all = Array(viewers.values); lock.unlock()
+        lock.lock(); stopped = true; let all = Array(viewers.values); lock.unlock()
         for v in all { v.ready.lock(); v.closed = true; v.ready.signal(); v.ready.unlock() }
     }
 
     // MARK: Sending
+
+    /// Those that get video now: nobody while a picture is up. Hold `lock`.
+    private func watching() -> [Viewer] { kept == nil ? Array(viewers.values) : [] }
 
     func setVideo(_ p: FMP4Writer.Parameters) {
         let packets = [Self.pack(.codec, Data(p.codec.utf8)), Self.pack(.setup, FMP4Writer.initSegment(p))]
@@ -107,7 +114,7 @@ final class StreamServer {
 
     func sendVideo(_ fragment: Data, isKey: Bool) {
         let packet = Self.pack(.video, fragment)
-        lock.lock(); let all = Array(viewers.values), setup = self.setup; lock.unlock()
+        lock.lock(); let all = watching(), setup = self.setup; lock.unlock()
         var askForKey = false
         for v in all {
             v.ready.lock()
@@ -123,7 +130,7 @@ final class StreamServer {
 
     func sendAudio(_ stereo16: Data, rate: Double, time: Double) {
         let packet = Self.pack(.audio, u64(time.bitPattern) + u32(UInt32(rate)) + stereo16)
-        lock.lock(); let all = Array(viewers.values); lock.unlock()
+        lock.lock(); let all = watching(); lock.unlock()
         for v in all {
             v.ready.lock()
             if !v.needsKey { v.queue.append(packet); v.backlog += packet.count; v.ready.signal() }
@@ -131,26 +138,29 @@ final class StreamServer {
         }
     }
 
-    /// Covers the video with a picture (a JPEG file) that stays until `showVideo`. TVs show pictures truer than video, which they
-    /// process. It overtakes whatever is waiting to be sent, and a better copy may follow under the same `id`.
+    /// Shows a picture (a JPEG file) instead of video until `showVideo`. TVs show pictures truer than video, which they process, and
+    /// some change the whole screen while one plays. So they get no video at all meanwhile. The picture overtakes whatever is
+    /// waiting to be sent, and a better copy may follow under the same `id`.
     func sendStill(_ image: Data, id: UInt32) {
         let packet = Self.pack(.still, u32(id) + u64(Double.infinity.bitPattern) + image)
         lock.lock(); kept = packet; keptID = id; let all = Array(viewers.values); lock.unlock()
         for v in all {
             v.ready.lock()
-            v.queue.removeAll { $0.first == Packet.still.rawValue } // only the latest counts
-            v.queue.insert(packet, at: 0); v.ready.signal()
+            v.queue = [packet]; v.backlog = 0; v.needsKey = true; v.ready.signal() // only the latest counts
             v.ready.unlock()
         }
     }
 
-    /// Takes the picture away once the video has reached this stream time.
-    func showVideo(from time: Double) {
+    /// Back to video. TVs keep the picture up until it plays.
+    func showVideo() {
         lock.lock()
-        let packet = Self.pack(.still, u32(keptID) + u64(time.bitPattern)), all = kept == nil ? [] : Array(viewers.values)
+        let all = kept == nil ? [] : Array(viewers.values)
+        let packet = Self.pack(.still, u32(keptID) + u64(0)) // from whatever time the video starts
         kept = nil
         lock.unlock()
-        for v in all { v.ready.lock(); v.queue.append(packet); v.ready.signal(); v.ready.unlock() }
+        guard !all.isEmpty else { return }
+        for v in all { v.ready.lock(); v.queue.append(packet); v.needsKey = true; v.ready.signal(); v.ready.unlock() }
+        onNeedsKeyFrame()
     }
 
     private static func pack(_ type: Packet, _ body: Data) -> Data { Data([type.rawValue]) + u32(UInt32(body.count)) + body }
@@ -219,18 +229,20 @@ final class StreamServer {
         let viewer = Viewer(), key = ObjectIdentifier(viewer)
         if fields.contains("max=2160") { viewer.maxHeight = 2160 }
         if let width = fields.first(where: { $0.hasPrefix("px=") }).flatMap({ Int($0.dropFirst(3)) }) { viewer.width = width }
+        let asksForPictures = fields.contains { $0.hasPrefix("px=") }, isOldApp = !isBrowser && !asksForPictures
         lock.lock()
         if let kept { viewer.queue = [kept] }
         var refusal = refusal(fields)
-        if refusal == nil { if viewers.count >= Self.maxViewers { refusal = "503 Service Unavailable" } else { viewers[key] = viewer } }
+        if refusal == nil { if viewers.count + oldApps >= Self.maxViewers { refusal = "503 Service Unavailable" } else if isOldApp { oldApps += 1 } else { viewers[key] = viewer } }
         lock.unlock()
         if let refusal { return reply(fd, refusal) }
-        defer { lock.lock(); viewers[key] = nil; lock.unlock() }
+        defer { lock.lock(); if isOldApp { oldApps -= 1 } else { viewers[key] = nil }; lock.unlock() }
 
         guard write(fd, Data("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nX-Page: \(pageVersion)\r\nConnection: close\r\n\r\n".utf8)) else { return }
+        if isOldApp { return showNotice(fd) }
         onNeedsKeyFrame()
         // A page from before 0.19, still open on a TV, goes to the video 6 seconds after a picture came. Sending it again starts that over.
-        let isOld = isBrowser && !fields.contains { $0.hasPrefix("px=") }
+        let isOld = !asksForPictures
         var repeated = Date()
         while true {
             if isOld, Date().timeIntervalSince(repeated) > 3 {
@@ -247,6 +259,17 @@ final class StreamServer {
             for packet in batch.isEmpty ? [Self.pack(.ping, Data())] : batch {
                 guard write(fd, packet) else { return }
             }
+        }
+    }
+
+    /// Tells someone with an old projector app to update it, in the only way that app can show. Always the same video frame.
+    private func showNotice(_ fd: Int32) {
+        let writer = FMP4Writer(), p = OldAppNotice.parameters
+        guard write(fd, Self.pack(.codec, Data(p.codec.utf8)) + Self.pack(.setup, FMP4Writer.initSegment(p))) else { return }
+        while true {
+            lock.lock(); let isOver = stopped; lock.unlock()
+            guard !isOver, write(fd, Self.pack(.video, writer.fragment(frame: OldAppNotice.frame, time: Date().timeIntervalSince1970, isKey: true))) else { return }
+            Thread.sleep(forTimeInterval: 0.25)
         }
     }
 

@@ -23,7 +23,7 @@ function draw(n) { // neighbours are loaded too: one off to the side, one see-th
 }
 draw('');</script>`;
 const asked = [];
-let pictures = {};
+let pictures = {}, slowly = false;
 const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.readFileSync(`${dir}/c`) }, (q, r) => {
   if (q.headers.host.startsWith('photos.google.com')) return r.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'SID=me; Domain=.google.com; Path=/; Secure; HttpOnly; SameSite=Lax' }).end(site);
   if (/SID=me/.test(q.headers.cookie || '') && q.url.startsWith('/pw/V=')) {
@@ -36,7 +36,7 @@ const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.r
   if (!m || !/SID=me/.test(q.headers.cookie || '')) { asked.push('REFUSED ' + q.url + ' ' + q.headers.cookie); return r.writeHead(403).end(); }
   const size = m[2] || (m[3] ? 'whole' : 'tile'); asked.push(m[1] + size);
   const send = () => r.writeHead(200, { 'Content-Type': 'image/png' }).end(pictures[m[1] + (size === '3840' ? '' : size === 'whole' ? 'whole' : 'small')]);
-  setTimeout(send, size === '3840' ? 800 : 0); // Google takes a moment to make the large copy
+  setTimeout(send, size === '3840' ? 800 : size === 'whole' && slowly ? 2500 : 0); // Google takes a moment to make the large copy
 });
 const post = (headers) => new Promise((ok, no) => http.request({ host: '127.0.0.1', port: 47811, path: '/clear', method: 'POST', headers: { 'X-Seq': '9999999999999', ...headers } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', no).end());
 
@@ -117,7 +117,7 @@ async function startZen(at) {
     await tv.goto(`http://127.0.0.1:8080/${code}`); await tv.click('#begin');
     await tv.waitForFunction(() => document.getElementById('panel').className === 'off', null, { timeout: 20000 });
     const seen = () => tv.evaluate(() => {
-      const s = document.getElementById('still'), v = s.style.display === 'block' ? s : document.getElementById('video'), c = document.createElement('canvas'); c.width = 40; c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
+      const s = document.getElementById('still'), v = s.style.display === 'block' ? s : document.getElementById('video') || s, c = document.createElement('canvas'); c.width = 40; c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
       g.drawImage(v, 400, 400, 1, 1, 0, 0, 1, 1); const p = [...g.getImageData(0, 0, 1, 1).data];
       g.drawImage(v, 30, 30, 1, 1, 0, 0, 1, 1); const corner = g.getImageData(0, 0, 1, 1).data[1] > 200;
       g.drawImage(v, 1900, 1080, 40, 1, 0, 0, 40, 1); const d = g.getImageData(0, 0, 40, 1).data; let lines = 0;
@@ -126,7 +126,7 @@ async function startZen(at) {
       return colour + (lines > 150 ? ' sharp' : '') + (colour === 'black' || corner ? '' : ' zoomed');
     });
     const state = () => tv.evaluate(() => { // where the picture got stuck
-      const v = document.getElementById('video'), b = v.buffered, parts = []; for (let i = 0; i < b.length; i++) parts.push(b.start(i).toFixed(2) + '-' + b.end(i).toFixed(2));
+      const v = document.getElementById('video') || document.createElement('video'), b = v.buffered, parts = []; for (let i = 0; i < b.length; i++) parts.push(b.start(i).toFixed(2) + '-' + b.end(i).toFixed(2));
       return JSON.stringify({ ...stats, now: v.currentTime, parts, seeking: v.seeking, ready: v.readyState, size: v.videoWidth + 'x' + v.videoHeight, error: v.error?.message, frames: v.getVideoPlaybackQuality().totalVideoFrames, still: document.getElementById('still').style.display, panel: document.getElementById('status').textContent });
     });
     const expect = async (want, what, limit = 12000) => {
@@ -138,7 +138,7 @@ async function startZen(at) {
     await session.open('https://photos.google.com/');
     const page = { evaluate: session.run, waitForTimeout: (ms) => tv.waitForTimeout(ms), close: session.closeTab };
     await page.waitForTimeout(2500); assert.equal(await seen(), 'black', 'the photo grid must not be sent');
-    const isPicture = () => tv.evaluate(() => document.getElementById('still').style.display === 'block');
+    const isPicture = () => tv.evaluate(() => document.getElementById('still').style.display === 'block' && !document.querySelector('video'));
     await page.evaluate(() => go('A')); await expect('A sharp', 'open a photo'); assert(await isPicture());
     for (let i = 0; !asked.includes('B3840'); i++) { assert(i < 50, 'the next photo must be loaded ahead'); await page.waitForTimeout(100); }
     await page.waitForTimeout(500);
@@ -148,6 +148,12 @@ async function startZen(at) {
     await page.evaluate(() => zoom(-50, -50)); await expect('C sharp zoomed', 'zoom in on the middle, from the original');
     await page.evaluate(() => zoom(0, 0)); await expect('C', 'move to the corner');
     await page.evaluate(() => zoom()); await expect('C sharp', 'zoom out');
+    // The original of a zoomed photo takes long, and another one is open by the time it comes.
+    slowly = true; await page.evaluate(() => { go('A'); }); await expect('A sharp', 'back to the first'); await page.evaluate(() => go('C')); await expect('C sharp', 'and to the last'); await page.waitForTimeout(500);
+    const before = asked.length; await page.evaluate(() => zoom(-50, -50)); await expect('C zoomed', 'zoom in, without the original yet'); assert(asked.slice(before).includes('Cwhole'));
+    await page.evaluate(() => goSlowly('B')); await expect('B sharp', 'the next photo');
+    for (const from = Date.now(); Date.now() - from < 5000;) { assert.equal(await seen(), 'B sharp', 'nothing of the zoomed one may come back'); await tv.waitForTimeout(30); }
+    slowly = false; await page.evaluate(() => go('C')); await expect('C sharp', 'and back');
     await tv.evaluate(() => { const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (t) { for (const x of this.buffer.getChannelData(0)) window.loudest = Math.max(window.loudest || 0, Math.abs(x)); return start.call(this, t); }; });
     await page.evaluate(() => film()); await expect('A', 'open a video');
     await page.evaluate(() => { document.querySelector('video').currentTime = 5; }); await expect('B', 'skip ahead in it'); assert(!await isPicture(), 'videos play as video');
@@ -176,9 +182,9 @@ async function startZen(at) {
     await page.waitForTimeout(500); await hold(); await expect('A sharp', 'let go: what is open now', 5000);
     await page.evaluate(() => go('C')); await expect('C sharp', 'and following again');
     if (session.muted) { // with sound switched off; the TV page comes back by itself after the app restarts
-      const restart = (sound) => execSync(`pkill -x WiFiScreenShare; sleep 1; defaults write com.example.wifiscreenshare sendsSound -bool ${sound}; open /tmp/try/Castaway.app`);
-      const again = tv.waitForRequest(/\/stream\?/, { timeout: 15000 }); restart(false); await again; // the page keeps its photo up meanwhile
-      await expect('C sharp', 'the app restarted', 25000);
+      const restart = (sound) => execSync(`pkill -x WiFiScreenShare; sleep 2; defaults write com.example.wifiscreenshare sendsSound -bool ${sound}; open /tmp/try/Castaway.app`);
+      const again = tv.waitForRequest(/\/stream\?/, { timeout: 15000 }); await page.evaluate(() => setTimeout(() => go('B'), 1000)); restart(false); await again; // the page keeps its photo up meanwhile, but another is open by now
+      await expect('B sharp', 'the app restarted', 25000);
       await page.evaluate(() => film()); await expect('A', 'a video without sound');
       await tv.evaluate(() => { window.loudest = 0; }); await page.waitForTimeout(2000);
       assert.equal(await tv.evaluate(() => window.loudest), 0, 'the TV must be silent'); assert.equal(await session.muted(), false, 'the Mac plays the sound itself');

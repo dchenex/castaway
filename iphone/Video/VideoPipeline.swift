@@ -96,8 +96,8 @@ final class VideoPipeline {
     }
 
     /// While paused, late pictures are ignored and the last one is no longer repeated.
-    func pause() { queue.sync { paused = true; last = nil } }
-    func resume() { queue.sync { paused = false; needsKey = true } }
+    func pause() { queue.sync { if !paused { paused = true; last = nil; closeEncoder() } } }
+    func resume() { queue.sync { if paused { paused = false; needsKey = true } } }
 
     func stop() {
         queue.sync {

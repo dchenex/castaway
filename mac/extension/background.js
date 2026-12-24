@@ -41,6 +41,7 @@ function sharp(src, id, tab) {
     copy = { photo: photo(at4K(src), tab) };
     copy.photo.then(() => { copy.done = true; }, () => { if (kept.get(key) === copy) kept.delete(key); });
   }
+  copy.src = src;
   if (id) copy.id = id;
   kept.delete(key); kept.set(key, copy);
   if (kept.size > 8) kept.delete(kept.keys().next().value);
@@ -116,11 +117,12 @@ async function handle(message, tab) {
     const copy = [...kept.values()].find((c) => c.id === message.id);
     if (!copy?.done) return 'none';
     newest = seq; endFilm();
+    open = { src: copy.src, seq };
     const began = Date.now();
     await pass(copy.photo, seq, 2, '&ahead'); note(`4K, before the page drew it, after ${Date.now() - began} ms`);
     return 'shown';
   } else if (type === 'opened') { // the one that 'early' has shown already
-    open = { src: message.src, seq };
+    if (open.seq === seq) open.src = message.src;
   } else if (type === 'likely') {
     if (await (await toApp('/beat', 0)).text() !== 'off') await sharp(message.src, message.id, tab);
   } else if (type === 'near') {
@@ -128,9 +130,10 @@ async function handle(message, tab) {
     await kept.get(identity(open.src || ''))?.photo.catch(() => {}); // the open photo goes first
     if (seq === newest) await Promise.allSettled(message.near.map(({ src, id }) => sharp(src, id, tab)));
   } else if (type === 'view') {
+    if (seq < newest) return; // another photo is open by now
     await toApp('/view', seq, message.view);
-    if (message.view !== 'whole' && open.seq <= seq && !open.whole) { // the first zoom needs more pixels
-      const zoomed = open; zoomed.whole = true;
+    if (message.view !== 'whole' && open.seq === seq && !open.whole) { // the first zoom needs more pixels
+      const zoomed = open; zoomed.whole = true; // this may take long, and be too late then
       photo(original(zoomed.src), tab).then((p) => { if (open === zoomed) return pass(p, seq, 3); }).catch((e) => console.warn(e.message));
     }
   } else if (type === 'film') {

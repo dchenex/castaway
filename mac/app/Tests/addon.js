@@ -12,6 +12,8 @@ const site = `<!doctype html><style>body{margin:0;overflow:hidden}#v img,#v ifra
 const things = ${JSON.stringify(things)}, base = (n) => 'https://photos.fife.usercontent.google.com/pw/' + n;
 document.write('<div style="position:absolute;top:60vh">' + Object.keys(things).map((n) => '<a href="./photo/' + n + '"><div class=RY3tic style="width:90px;height:90px;display:inline-block;background-image:url(&quot;' + base(n) + '=w180-h180-p-no?authuser=0&quot;)"></div></a>').join('') + '</div>');
 function url(n) { const [w, h] = things[n], k = Math.min(1439 / w, 959 / h); return base(n) + '=w' + Math.round(w * k) + '-h' + Math.round(h * k) + '-s-no-gm?authuser=0'; }
+window.zoom = (left) => { document.querySelector('#zoom')?.remove(); v.insertAdjacentHTML('beforeend', '<div id=zoom style="position:absolute;inset:0;overflow:hidden"><div class="XkWAb-GfpNfc" style="position:absolute;width:200vw;height:200vh;left:' + left + 'vw;top:-50vh"></div></div>'); };
+window.goLate = (n) => { history.pushState(0, '', '/photo/' + n); setTimeout(() => go(n), 2500); }; // meanwhile the page still shows the one before, zoomed
 window.go = (n) => {
   history.pushState(0, '', n ? '/photo/' + n : '/');
   v.innerHTML = !n ? '' : Object.keys(things).map((m) => '<img src="' + url(m) + '" style="' + (m === n ? '' : 'left:100vw') + '">').join('');
@@ -55,8 +57,8 @@ const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.r
   if (!m || !signedIn) { asked.push('REFUSED ' + host + q.url); return r.writeHead(403).end(); }
   asked.push(m[1] + '=' + m[2]);
   if (/^m\d+$/.test(m[2])) return m[1] === 'V' && m[2] === 'm22' ? r.writeHead(302, { Location: 'https://rr3---sn-test.googlevideo.com/videoplayback?itag=22' }).end() : r.writeHead(404).end();
-  const large = m[2].startsWith('w3840'), slow = m[1] === 'B' && m[2].startsWith('w1360'); // one small photo takes long
-  setTimeout(() => r.writeHead(200, { 'Content-Type': 'image/png' }).end(png(...sized(things[m[1]], m[2]))), large ? 800 : slow ? 3000 : 60);
+  const whole = m[2].startsWith('s0'), large = m[2].startsWith('w3840'), slow = m[1] === 'B' && m[2].startsWith('w1360'); // one small photo takes long
+  setTimeout(() => r.writeHead(200, { 'Content-Type': 'image/png' }).end(png(...sized(things[m[1]], m[2]))), whole ? 1500 : large ? 800 : slow ? 3000 : 60);
 });
 
 // The app. Older ones (0.13 and before) do not know "&ahead" or "&row" and refuse them.
@@ -160,6 +162,16 @@ async function startFirefox(at) {
     await open('B', '2880x2160', 'a photo after the video');
     from = got.length; await browser.run(`() => go('')`); await until('back to the grid', () => got.slice(from).find((g) => g.what === 'clear')); await until('small photos again', () => got.slice(from).find((g) => g.what === 'strip'));
     newer = true; await open('P', '1620x2160', 'a photo again, with the newer app', 600);
+    // Zooming in fetches the original, which takes long. By then another photo is open, and neither it nor the zoom may land on that one.
+    const zoomed = (from, seq) => got.slice(from).filter((g) => g.seq >= seq && (g.step === 3 || (g.what === 'view' && g.text !== 'whole')));
+    await open('A', '2880x2160', 'back to the wide photo'); await pause(1000);
+    from = got.length; await browser.run(`() => zoom(-50)`); await until('zooming in', () => got.slice(from).find((g) => g.what === 'view')); await until('asks for the original', () => asked.some((a) => a.startsWith('A=s0')));
+    from = got.length; await browser.run(`() => goLate('P')`);
+    const early = await until('the next photo, before the page draws it', () => got.slice(from).find((g) => g.what === 'photo' && g.h === 2160 && g.w === 1620), 700);
+    await pause(4500);
+    assert.deepEqual(zoomed(from, early.seq), [], 'nothing of the photo before may come for the one that is open'); assert(!got.slice(from).some((g) => g.what === 'photo' && g.w > g.h), 'nor may the photo before come back'); console.log('nothing late');
+    from = got.length; await browser.run(`() => zoom(-50)`); await until('zooming in on the new one', () => got.slice(from).find((g) => g.what === 'view'));
+    const whole = await until('from its own original', () => got.slice(from).find((g) => g.step === 3)); assert.equal(`${whole.w}x${whole.h}`, '3000x4000');
     assert(!asked.some((a) => a.startsWith('REFUSED')), asked.join()); assert(!asked.some((a) => /^\w=w3840-h2160-.*\bs\b/.test(a)), asked.join());
     console.log('PASS');
   } finally { await browser.quit(); }
