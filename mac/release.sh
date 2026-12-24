@@ -37,7 +37,7 @@ check() {
   if grep -nE "$reach" mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js mac/app/Tests/follow.js | sed 's# // .*##' | grep -E "$reach" | grep -v 'Sharer.swift.*8080\|TVs.swift.*8080'; then
     echo "FAILED: the test copy could still reach the real Castaway, at the lines above."; exit 1
   fi
-  # Someone is using this Mac: no Dock icon, no focus, and every window fully see-through and off the screen.
+  # Someone is using this Mac: no Dock icon, no menu bar item, no focus, and every window fully see-through and off the screen.
   plutil -replace LSUIElement -bool true mac/app/Info.plist
   cat >> mac/app/App.swift <<'SWIFT'
 
@@ -49,6 +49,8 @@ private let hideTestWindows: Void = {
 }()
 SWIFT
   sed -i '' 's/^    @NSApplicationDelegateAdaptor private var delegate: AppDelegate/&; init() { _ = hideTestWindows }/' mac/app/App.swift
+  sed -i '' 's/^\( *\)MenuBarExtra {/\1MenuBarExtra(isInserted: .constant(false)) {/' mac/app/App.swift
+  if grep 'MenuBarExtra\|NSStatusBar' mac/app/*.swift | grep -v 'isInserted: .constant(false)'; then echo "FAILED: the test copy would show in the menu bar."; exit 1; fi
   grep -q 'init() { _ = hideTestWindows }' mac/app/App.swift || { echo "FAILED: could not hide the test copy's windows."; exit 1; }
   BUILD=$BUILD mac/app/build.sh > "$WORK/test-build.log" 2>&1 & local copy=$!
   wait $real || { grep -E 'error:|failed' "$WORK/build.log" || tail -30 "$WORK/build.log"; echo "FAILED to compile. Full log: $WORK/build.log"; exit 1; }
