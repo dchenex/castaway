@@ -138,7 +138,7 @@ p{max-width:75vw}
       report('id=' + shownId + '&sharp=' + (now - came) + '&behind=' + Math.round((end - video.currentTime) * 1000));
       uncover();
     } else if (at !== undefined && end > at + 0.1 && end - video.currentTime > 0.7 && now - lastSkip > 1500) {
-      lastSkip = now; video.currentTime = Math.max(at, end - 0.3); // nobody sees the jump
+      lastSkip = now; jump(Math.max(at, end - 0.3)); // nobody sees the jump
     } else if (now - came > 6000) uncover();
   }, 50);
 
@@ -171,12 +171,19 @@ p{max-width:75vw}
   // The device sends something every second. Silence means it slept or left the network.
   setInterval(function () { if (heard && Date.now() - heard > 8000) retry(run, 2000); }, 1000);
 
+  // A jump takes a slow or busy TV a while. Another one before it is done would start it over, and the picture would never move.
+  var jumped = 0;
+  function jump(to) {
+    if (video.seeking && Date.now() - jumped < 5000) return;
+    jumped = Date.now(); video.currentTime = to; stats.seeks++;
+  }
+
   // Stay close to live: jump if far behind, play slightly fast if a little behind.
   setInterval(function () {
     var b = video.buffered;
     if (!b.length) return;
     var start = b.start(b.length - 1), end = b.end(b.length - 1), behind = end - video.currentTime;
-    if (video.currentTime < start || behind > 1.2) { video.currentTime = Math.max(start, end - 0.15); video.playbackRate = 1; stats.seeks++; }
+    if (video.currentTime < start || behind > 1.2) { jump(Math.max(start, end - 0.15)); video.playbackRate = 1; }
     else if (behind > 0.6) video.playbackRate = 1.1;
     else if (behind < 0.2) video.playbackRate = 0.96; // build a small cushion so still screens do not stutter
     else if (behind < 0.4) video.playbackRate = 1;

@@ -9,7 +9,7 @@ final class PhotoLink: @unchecked Sendable {
     private static let largest = 80_000_000
 
     enum Message: Sendable { 
-        case photo(Data, step: Int, ahead: Bool, row: Bool), clear, beat(version: String?, inChrome: Bool)
+        case photo(Data, step: Int, ahead: Bool, row: Bool), clear, beat(version: String?, isChromium: Bool)
         case view(CGRect?), film(Film), filmEnd, want, bytes(Data, from: Int64)
     }
 
@@ -77,7 +77,7 @@ final class PhotoLink: @unchecked Sendable {
             guard let from = Int64(path.dropFirst(12)) else { return .refuse }
             return .message(.bytes(body, from: from), number)
         case "/clear": return .message(.clear, number)
-        case "/beat": return .message(.beat(version: headers["x-version"], inChrome: headers["origin"] == caller), number)
+        case "/beat": return .message(.beat(version: headers["x-version"], isChromium: headers["origin"] == caller), number)
         default: return .refuse
         }
     }

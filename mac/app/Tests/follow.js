@@ -125,9 +125,13 @@ async function startZen(at) {
       const colour = Math.max(p[0], p[1], p[2]) < 25 ? 'black' : 'ABC'[p.indexOf(Math.max(p[0], p[1], p[2]))];
       return colour + (lines > 150 ? ' sharp' : '') + (colour === 'black' || corner ? '' : ' zoomed');
     });
+    const state = () => tv.evaluate(() => { // where the picture got stuck
+      const v = document.getElementById('video'), b = v.buffered, parts = []; for (let i = 0; i < b.length; i++) parts.push(b.start(i).toFixed(2) + '-' + b.end(i).toFixed(2));
+      return JSON.stringify({ ...stats, now: v.currentTime, parts, seeking: v.seeking, ready: v.readyState, size: v.videoWidth + 'x' + v.videoHeight, error: v.error?.message, frames: v.getVideoPlaybackQuality().totalVideoFrames, still: document.getElementById('still').style.display, panel: document.getElementById('status').textContent });
+    });
     const expect = async (want, what, limit = 12000) => {
       const from = Date.now(); let now;
-      while ((now = await seen()) !== want) { if (Date.now() - from > limit) assert.fail(`${what}: wanted ${want}, TV shows ${now}. Asked: ${asked}`); await tv.waitForTimeout(50); }
+      while ((now = await seen()) !== want) { if (Date.now() - from > limit) assert.fail(`${what}: wanted ${want}, TV shows ${now}. Asked: ${asked}. TV: ${await state()}`); await tv.waitForTimeout(50); }
       console.log(`${what}: ${want}, ${Date.now() - from} ms`); return Date.now() - from;
     };
     await expect('black', 'before anything is open');

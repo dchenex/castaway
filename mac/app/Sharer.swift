@@ -12,21 +12,11 @@ final class Sharer: NSObject, ObservableObject {
     @Published private(set) var isFollowing = false
     let photos = PhotoFollower(), tvs = TVs()
 
-    /// Pictures first, or motion first. Changing it takes effect at once.
-    @Published var sharpest = UserDefaults.standard.object(forKey: "sharpest") as? Bool ?? true {
-        didSet {
-            guard sharpest != oldValue else { return }
-            UserDefaults.standard.set(sharpest, forKey: "sharpest")
-            if !isFollowing { feed?.video.setQuality(quality) }
-            if isSharing, !isFollowing, let filter { Task { await share(filter) } }
-        }
-    }
     /// When off, the TV is silent and the Mac plays its sound as usual. Changing it takes effect at once.
     @Published var sendsSound = UserDefaults.standard.object(forKey: "sendsSound") as? Bool ?? true {
         didSet { UserDefaults.standard.set(sendsSound, forKey: "sendsSound"); feed?.sendsSound = sendsSound }
     }
-    private var quality: VideoPipeline.Quality { sharpest ? .sharp : .smooth }
-    private var filter: SCContentFilter?
+    private let quality = VideoPipeline.Quality.sharp
 
     private var feed: Feed?
     private var stream: SCStream?
@@ -51,10 +41,11 @@ final class Sharer: NSObject, ObservableObject {
             problem = "Could not start sharing on this network: \(error)"
         }
         UserDefaults.standard.removeObject(forKey: "googleClient") // left by version 0.6
+        UserDefaults.standard.removeObject(forKey: "sharpest") // and by 0.15
         BrowserExtension.refresh()
-        photos.show = { [weak self] picture, orientation in
+        photos.show = { [weak self] picture, orientation, isNew in
             let time = CMClockGetTime(CMClockGetHostTimeClock())
-            self?.feed?.video.capture(picture, orientation: orientation, time: time, now: self?.photos.isFilm == false)
+            self?.feed?.video.capture(picture, orientation: orientation, time: time, now: self?.photos.isFilm == false, whole: isNew)
             return time.seconds
         }
         photos.still = { [weak self] id, copy, time in
@@ -122,7 +113,6 @@ final class Sharer: NSObject, ObservableObject {
 
     private func share(_ filter: SCContentFilter) async {
         guard let feed else { return }
-        self.filter = filter
         if isFollowing { photos.stop(); isFollowing = false; feed.pause() }
         if let old = stream { stream = nil; try? await old.stopCapture() }
         feed.video.setQuality(quality)

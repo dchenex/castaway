@@ -43,12 +43,6 @@ struct ContentView: View {
                     if sharer.isSharing || sharer.isFollowing { Button("Stop", role: .destructive) { sharer.stop() } }
                 }.controlSize(.large)
                 if sharer.isFollowing { FollowView(photos: sharer.photos) }
-                else {
-                    Picker("Best for", selection: $sharer.sharpest) {
-                        Text("Pictures and text (up to 4K)").tag(true)
-                        Text("Video (smooth 1080p)").tag(false)
-                    }.pickerStyle(.radioGroup)
-                }
                 Toggle("Send sound to the TV", isOn: $sharer.sendsSound).toggleStyle(.switch)
                 if sharer.isSharing && sharer.sendsSound {
                     Text("Mute your Mac if you hear it twice.").font(.caption).foregroundStyle(.secondary)
@@ -114,12 +108,7 @@ struct TVList: View {
 
 struct FollowView: View {
     @ObservedObject var photos: PhotoFollower
-    @State private var chrome = false
     @State private var trouble: String?
-
-    private func attempt(_ action: () throws -> Void) {
-        do { trouble = nil; try action() } catch { trouble = "That did not work: \(error.localizedDescription)" }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -127,13 +116,13 @@ struct FollowView: View {
             if photos.isLinked {
                 Label("Connected to Google Photos", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 switch photos.outdated {
-                case .zen:
+                case .firefox:
                     HStack {
-                        Text("The add-on in Zen is out of date.")
-                        Button("Update it…") { attempt(BrowserExtension.addToZen) }
+                        Text("The extension in your browser is out of date.")
+                        FirefoxButton(title: "Update it", trouble: $trouble)
                     }
-                case .chrome:
-                    Text("The extension is out of date. In Chrome, open chrome://extensions, click its reload arrow, then reload Google Photos.").fixedSize(horizontal: false, vertical: true)
+                case .chromium:
+                    Text("The extension in your browser is out of date. Click its reload arrow on the browser's extensions page, then reload Google Photos.").fixedSize(horizontal: false, vertical: true)
                 case nil: EmptyView()
                 }
                 ZStack {
@@ -150,31 +139,59 @@ struct FollowView: View {
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
             } else {
-                Text("Open photos.google.com in your browser. The first time, add the extension:").fixedSize(horizontal: false, vertical: true)
-                if BrowserExtension.zen != nil && !chrome {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("1. In Zen, open about:config and search for:")
-                        Text("xpinstall.signatures.required").font(.body.monospaced()).textSelection(.enabled).padding(.leading, 16)
-                        Text("2. Double-click it so that it says false.")
-                        Text("3. Click the button below, and choose Add in Zen.")
-                    }
-                    HStack {
-                        Button("Add to Zen…") { attempt(BrowserExtension.addToZen) }
-                        Button("Use Chrome instead") { chrome = true }.buttonStyle(.link)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("1. In Chrome, open chrome://extensions").textSelection(.enabled)
-                        Text("2. Turn on Developer mode, at the top right.")
-                        Text("3. Click the button below, and drag the folder it shows onto that page.")
-                        Text("4. Reload photos.google.com.")
-                    }
-                    Button("Show the extension folder…") {
-                        attempt { try BrowserExtension.saveForChrome(); NSWorkspace.shared.activateFileViewerSelecting([BrowserExtension.folder]) }
-                    }
+                HStack {
+                    Text("Waiting for Google Photos in your browser.")
+                    Button("Open it") { NSWorkspace.shared.open(URL(string: "https://photos.google.com")!) }
                 }
             }
+            DisclosureGroup("Set up the browser extension") { BrowserHelp(trouble: $trouble) }
             if let trouble { Text(trouble).foregroundStyle(.red) }
         }
+    }
+}
+
+/// Adds the extension to a browser built on Firefox, or lets people pick one if there are several.
+struct FirefoxButton: View {
+    let title: String
+    @Binding var trouble: String?
+    private let browsers = BrowserExtension.firefoxes
+    init(title: String, trouble: Binding<String?>) { self.title = title; _trouble = trouble }
+
+    private func add(_ browser: URL) {
+        do { trouble = nil; try BrowserExtension.add(to: browser) } catch { trouble = "That did not work: \(error.localizedDescription)" }
+    }
+    private func name(_ browser: URL) -> String { browser.deletingPathExtension().lastPathComponent }
+
+    var body: some View {
+        if browsers.count == 1 { Button("\(title) in \(name(browsers[0]))…") { add(browsers[0]) } }
+        else if browsers.isEmpty { Text("No such browser found on this Mac.").foregroundStyle(.secondary) }
+        else {
+            Menu(title) { ForEach(browsers, id: \.self) { browser in Button(name(browser)) { add(browser) } } }.fixedSize()
+        }
+    }
+}
+
+/// Needed once for each browser.
+struct BrowserHelp: View {
+    @Binding var trouble: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Chromium browsers").bold()
+            Text("1. Open the extensions page, chrome://extensions, and turn on Developer mode.").textSelection(.enabled)
+            Text("2. Drag the extension folder onto that page.")
+            Button("Show the extension folder…") {
+                do { trouble = nil; try BrowserExtension.saveForChromium(); NSWorkspace.shared.activateFileViewerSelecting([BrowserExtension.folder]) }
+                catch { trouble = "That did not work: \(error.localizedDescription)" }
+            }
+            Text("Firefox browsers").bold().padding(.top, 6)
+            Text("1. Open about:config, search for this setting and double-click it so that it says false:")
+            Text("xpinstall.signatures.required").font(.body.monospaced()).textSelection(.enabled).padding(.leading, 16)
+            Text("2. Add the extension, and confirm in the browser.")
+            FirefoxButton(title: "Add it", trouble: $trouble)
+            Text("Standard Firefox ignores that setting. Zen, Firefox Developer Edition and Firefox ESR follow it.").font(.caption).foregroundStyle(.secondary)
+            Text("Then reload Google Photos.").padding(.top, 6)
+        }
+        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
     }
 }

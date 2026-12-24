@@ -9,7 +9,7 @@ final class PhotoFollower: ObservableObject {
     /// Whether the extension has been heard from lately.
     @Published private(set) var isLinked = false
     /// Where the extension is older than the one this app came with, if it is.
-    enum Outdated { case chrome, zen }
+    enum Outdated { case chromium, firefox }
     @Published private(set) var outdated: Outdated?
 
     /// Whether a video is open instead of a photo.
@@ -23,7 +23,7 @@ final class PhotoFollower: ObservableObject {
     @Published private(set) var timing: Timing?
 
     /// Sends a picture to the TV, and returns when that was on this Mac's clock.
-    var show: (CVPixelBuffer, CGImagePropertyOrientation) -> Double = { _, _ in 0 }
+    var show: (CVPixelBuffer, CGImagePropertyOrientation, _ isNew: Bool) -> Double = { _, _, _ in 0 }
     /// Sends a small copy ahead of picture `id`, or, without a copy, the time at which `show` sent it.
     var still: (_ id: UInt32, _ copy: Data, _ time: Double?) -> Void = { _, _, _ in }
     /// Called before the first picture of a video, and again when photos are back.
@@ -35,7 +35,7 @@ final class PhotoFollower: ObservableObject {
     private(set) var isOn = false
     private var link: PhotoLink?
     private var number = 0, step = 0, decoding = 0
-    private var lastHeard = Date.distantPast, lastFilm = Date.distantPast
+    private var idleSince: Date?, lastHeard = Date.distantPast, lastFilm = Date.distantPast
     private var original: Picture?, view: CGRect? // the part that is zoomed in on
     private var film: FilmPlayer?
 
@@ -61,15 +61,20 @@ final class PhotoFollower: ObservableObject {
 
     private func receive(_ message: PhotoLink.Message, _ new: Int) -> String {
         lastHeard = Date()
-        if case .beat(let version, let inChrome) = message {
-            let old: Outdated? = version == BrowserExtension.version ? nil : inChrome ? .chrome : .zen
+        if case .beat(let version, let isChromium) = message {
+            let old: Outdated? = version == BrowserExtension.version ? nil : isChromium ? .chromium : .firefox
             if old != outdated { outdated = old }
         }
         guard isOn else { return "off" }
         switch message {
         case .beat:
-            if new == 0 { if number != 0 { clear() } } // looking at Google Photos, but not at one photo
-            else if new != number { return "resend" }
+            // Looking at Google Photos, but not at one photo. A single one may be left over from just before a photo was opened.
+            if new == 0, number != 0 {
+                if let idleSince { if Date().timeIntervalSince(idleSince) > 3 { clear() } } else { idleSince = Date() }
+            } else if new != 0 {
+                idleSince = nil
+                if new != number { return "resend" }
+            }
         case .clear:
             if new >= number { clear() }
         case .photo(let data, let newStep, let ahead, let row):
@@ -81,7 +86,7 @@ final class PhotoFollower: ObservableObject {
                 if row != isRow { isRow = row }
                 timing = row ? nil : Timing(ahead: ahead, arrived: Date().timeIntervalSince1970 - opened)
             }
-            number = new; step = newStep
+            number = new; step = newStep; idleSince = nil
             decode(data, whole: newStep == 3)
         case .view(let part):
             guard new == number else { return "old" }
@@ -97,7 +102,7 @@ final class PhotoFollower: ObservableObject {
                 film = FilmPlayer(now, show: { [weak self] picture, orientation in
                     guard let self, self.isOn else { return }
                     if isFirst { isFirst = false; self.isFilm = true; self.prepare(true) }
-                    _ = self.show(picture, orientation)
+                    _ = self.show(picture, orientation, false)
                 }, sound: sound)
             }
             film?.follow(now)
@@ -116,7 +121,7 @@ final class PhotoFollower: ObservableObject {
         if isFilm { isFilm = false; prepare(false) }
     }
 
-    private func forget() { isRow = false; number = 0; step = 0; decoding += 1; photo = nil; original = nil; view = nil; endFilm() }
+    private func forget() { isRow = false; idleSince = nil; number = 0; step = 0; decoding += 1; photo = nil; original = nil; view = nil; endFilm() }
     private func clear() { forget(); draw() }
 
     private func decode(_ data: Data, whole: Bool) {
@@ -177,7 +182,7 @@ final class PhotoFollower: ObservableObject {
         }
         let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(picture, part: part, quickly: quickly) }.value
         guard let frame, isOn, !isFilm else { return }
-        let time = show(frame.buffer, .up)
+        let time = show(frame.buffer, .up, isNew && part == nil)
         if isNew { still(id, Data(), time) }
     }
 }
@@ -185,22 +190,26 @@ final class PhotoFollower: ObservableObject {
 /// The browsers that can run the extension, and how it gets into them.
 enum BrowserExtension {
     static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Castaway Extension", isDirectory: true)
-    static var zen: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.zen-browser.zen") }
+    /// The browsers on this Mac that are built on Firefox, which all carry this file.
+    static var firefoxes: [URL] {
+        NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://photos.google.com")!)
+            .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Resources/omni.ja").path) }
+    }
 
     static let version = Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: "extension")
         .flatMap { try? JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as? [String: Any] }?["version"] as? String
 
-    /// Opens the add-on file in Zen, which asks whether to add it.
-    static func addToZen() throws {
-        guard let zen, let file = Bundle.main.url(forResource: "photos", withExtension: "xpi") else { throw CocoaError(.fileNoSuchFile) }
+    /// Opens the add-on file in a browser built on Firefox, which asks whether to add it.
+    static func add(to browser: URL) throws {
+        guard let file = Bundle.main.url(forResource: "photos", withExtension: "xpi") else { throw CocoaError(.fileNoSuchFile) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let copy = folder.appendingPathComponent("photos.xpi")
         try Data(contentsOf: file).write(to: copy)
-        NSWorkspace.shared.open([copy], withApplicationAt: zen, configuration: NSWorkspace.OpenConfiguration())
+        NSWorkspace.shared.open([copy], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    /// Chrome loads its extension from a folder.
-    static func saveForChrome() throws {
+    /// Browsers built on Chromium load the extension from a folder.
+    static func saveForChromium() throws {
         guard let inside = Bundle.main.url(forResource: "extension", withExtension: nil) else { throw CocoaError(.fileNoSuchFile) }
         for name in try FileManager.default.subpathsOfDirectory(atPath: inside.path) where !(name as NSString).pathExtension.isEmpty {
             let copy = folder.appendingPathComponent(name)
@@ -210,5 +219,5 @@ enum BrowserExtension {
     }
 
     /// Keeps a copy that was saved earlier in step with this version of the app.
-    static func refresh() { if FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) { try? saveForChrome() } }
+    static func refresh() { if FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) { try? saveForChromium() } }
 }

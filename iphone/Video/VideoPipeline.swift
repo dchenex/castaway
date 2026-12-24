@@ -67,10 +67,12 @@ final class VideoPipeline {
         return muxer.streamTime(seconds)
     }
 
-    /// `now` skips the wait that keeps to the frame rate, for a picture that just changed.
-    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime, now: Bool = false) {
+    /// `now` skips the wait that keeps to the frame rate, for a picture that just changed. `whole` makes one that needs
+    /// nothing from before it, so that a TV can jump straight to it.
+    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime, now: Bool = false, whole: Bool = false) {
         queue.sync {
             guard !paused else { return }
+            if whole { needsKey = true }
             last = (image, orientation)
             guard now || (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
             encode(image, orientation, time)
@@ -100,6 +102,7 @@ final class VideoPipeline {
         let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
         if encoder == nil || encoderSize != (width, height) { openEncoder(width, height) }
         guard let encoder else { return }
+        if (time - lastTime).seconds > 0.9 { needsKey = true } // after a gap in time, players drop everything up to the next complete picture
         lastTime = time
 
         let options = needsKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil

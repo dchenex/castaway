@@ -14,14 +14,15 @@ Needs macOS 14 or newer and no particular browser on the Mac.
    web browser. The code and port stay the same, so you can bookmark it. If the address still
    changes, your router gave the Mac a new one; reserve one for it in the router's settings.
    The page starts by itself, and waits when the app is closed. Press OK for full screen and sound.
-3. To show photos, leave **Photos I open** on and follow the steps there once to add the extension.
+3. To show photos, leave **Photos I open** on and follow the steps under **Set up the browser extension** once.
    Then use your Mac as normal: when you open a photo in Google Photos, the TV shows it at
    up to 4K, and zooms in when you do. Videos play there too, at up to 1080p, and the browser tab
    is muted meanwhile so that you hear only the TV. When you leave the photo, the TV goes black. Nothing else is sent.
 4. To show everything instead, click **Screen or window**. Sound is included; turn off
    **Send sound to the TV** to keep it on the Mac.
 
-The extension works in Zen, and in Chrome and browsers built on it, such as Edge and Brave. Zen
+The extension works in Chromium browsers, such as Chrome, Edge and Brave, and in Firefox browsers that can
+turn off signature checks, such as Zen, Firefox Developer Edition and Firefox ESR. Those
 must be told to accept add-ons that Mozilla has not signed (`xpinstall.signatures.required` set to
 `false` in `about:config`); this applies to every add-on, so only add ones you trust. It uses the
 Google sign-in you already have there and hands photos only to the app on this Mac, which
@@ -35,7 +36,7 @@ opens. Because this repository is private, the first check asks for a GitHub key
 **Get a key** button opens the right page, and the key only needs to read this one
 repository. It is kept in a file on your Mac that only your account can read, and lasts a year.
 
-If the app says the add-on in Zen is out of date, click **Update it** next to that message.
+If the app says the extension in your browser is out of date, follow the message next to it.
 
 Updates are built and published on a Mac with `mac/release.sh`, because GitHub's free build time runs
 out. `mac/release.sh check <branch>` builds and tests what is on GitHub under that name, and
