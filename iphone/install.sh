@@ -20,7 +20,7 @@ TEAM=${TEAM:-$(defaults read com.apple.dt.Xcode 2>/dev/null | sed -nE 's/^ *team
 LIST=$(mktemp); xcrun devicectl list devices --json-output "$LIST" >/dev/null
 PHONE=${PHONE:-$(python3 -c 'import json,sys
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    if d.get("hardwareProperties", {}).get("platform") == "iOS" and d.get("connectionProperties", {}).get("pairingState") == "paired": print(d["identifier"]); break' "$LIST")}
+    if d.get("hardwareProperties", {}).get("platform") == "iOS" and d["hardwareProperties"].get("reality") != "simulated" and d.get("connectionProperties", {}).get("pairingState") == "paired": print(d["identifier"]); break' "$LIST")}
 [ -n "$PHONE" ] || { echo "No iPhone found. Plug it in, unlock it and tap Trust."; exit 1; }
 echo "Building for team $TEAM"
 build -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="$TEAM"

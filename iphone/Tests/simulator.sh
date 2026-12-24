@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ID=$(sed -n 's/^APP_ID = //p' Config.xcconfig)
 export SIMCTL_CHILD_CASTAWAY_PORT=8095
-KIND=$(xcrun simctl list devicetypes | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+-Pro ' | tail -1 | tr -d ' ')
+KIND=$(xcrun simctl list devicetypes | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+-Pro\)' | sed -n 1p | tr -d ')') # newest first
 PHONE=$(xcrun simctl create "Castaway Test" "$KIND") || { echo "FAILED: no iPhone simulator is installed in Xcode."; exit 1; }
 trap 'xcrun simctl shutdown "$PHONE" 2>/dev/null || true; xcrun simctl delete "$PHONE"' EXIT
 xcrun simctl boot "$PHONE" &
