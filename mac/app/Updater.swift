@@ -125,8 +125,11 @@ final class Updater: ObservableObject {
     }
 
     private static func newestAnswer(key: String?) async throws -> Data {
+        guard let key else { // works only if the repository is ever made public; a private one looks missing
+            guard let data = try? await ask("\(homes[0])/releases/latest", key: nil) else { throw Problem.noKey }
+            return data
+        }
         for home in homes { if let data = try await ask("\(home)/releases/latest", key: key) { return data } }
-        guard key != nil else { throw Problem.noKey } // a private repository looks missing without a key
         for home in homes where try await ask(home, key: key) != nil { throw Problem.contentsHidden }
         throw Problem.repositoryHidden
     }

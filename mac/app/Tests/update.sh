@@ -23,7 +23,7 @@ test "$(build)" = 1; kill $OLD; wait $OLD 2>/dev/null || true
 mkdir -p "$(dirname "$KEY")"; (umask 077; printf github_pat_wrong > "$KEY")
 "$APP/Contents/MacOS/WiFiScreenShare" --update > "$DIR/log" 2>&1 & OLD=$!
 for i in $(seq 30); do grep -q '^update:' "$DIR/log" && break; sleep 1; done
-grep '^update:' "$DIR/log" | tee /dev/stderr | grep -q "does not know that key"; echo "a wrong key is called wrong"
+grep '^update:' "$DIR/log" | tee /dev/stderr | grep -qE "does not know that key|limiting requests"; echo "a wrong key is refused" # GitHub's Macs share addresses, which can hit the limit
 kill $OLD; wait $OLD 2>/dev/null || true
 
 (umask 077; printf %s "$GH_TOKEN" > "$KEY")
