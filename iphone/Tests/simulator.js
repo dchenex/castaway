@@ -60,7 +60,8 @@ const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600',
       const post = (path, ...more) => execFileSync('curl', ['-sf', '-m', '10', '-X', 'POST', '-H', 'Origin: null', ...more, 'http://127.0.0.1:47813' + path], { encoding: 'utf8' });
       const hold = (body) => post('/hold', '-H', 'X-Seq: 0', '--data-binary', body), photo = (file) => post('/photo?step=2', '-H', `X-Seq: ${Date.now()}`, '--data-binary', '@' + file);
       const stays = async (photo, why) => { const from = (await seen()).length; await page.waitForTimeout(4000); const after = (await seen()).slice(from); assert(after.every((s) => s.photo === photo) && (await last()).photo === photo, `${why}: the TV showed ${after.map((s) => s.photo)}`); };
-      await page.waitForTimeout(4000); execFileSync('xcrun', ['simctl', 'openurl', one, 'https://example.com']); await page.waitForTimeout(5000);
+      await page.waitForTimeout(4000); execFileSync('xcrun', ['simctl', 'io', one, 'screenshot', 'build-sim/swiped.png'], { stdio: 'ignore' });
+      execFileSync('xcrun', ['simctl', 'openurl', one, 'https://example.com']); await page.waitForTimeout(5000);
       photo('build-sim/red.png'); await stays(9, "Safari's photo must not replace one held in the app");
       assert.equal(hold(''), 'held', 'Safari must know about it'); hold('off'); await until(1, "letting go in Safari must show Safari's red photo");
       assert.equal(hold('on'), 'held', 'holding in Safari'); photo('build-sim/blue.png'); await stays(1, "the red photo must stay while it is held");
@@ -70,8 +71,8 @@ const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600',
     let seen;
     while (Date.now() - from < 70000) {
       seen = await page.evaluate(() => {
-        const v = document.getElementById('still'), video = document.getElementById('video');
-        if (v.style.display !== 'block' || document.elementFromPoint(300, 300) !== v || video.readyState < 2) return document.getElementById('status').textContent;
+        const v = document.getElementById('still');
+        if (v.style.display !== 'block' || document.elementFromPoint(300, 300) !== v) return document.getElementById('status').textContent;
         const c = document.createElement('canvas'); c.width = 40; c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
         g.drawImage(v, 200, 200, 1, 1, 0, 0, 1, 1); const p = [...g.getImageData(0, 0, 1, 1).data];
         g.drawImage(v, 940, 550, 40, 1, 0, 0, 40, 1); const d = g.getImageData(0, 0, 40, 1).data; let lines = 0;

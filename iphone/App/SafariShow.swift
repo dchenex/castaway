@@ -49,7 +49,6 @@ final class SafariShow: ObservableObject {
 
     /// The same as the Mac app does with a photo from its browser.
     private func connect(_ photos: PhotoFollower) {
-        photos.rests = 6
         photos.hasTV = { [weak self] in (self?.show.viewers ?? 0) > 0 }
         photos.otherHold = (isOn: { [weak self] in self?.show.holdsOwn == true }, letGo: { [weak self] in self?.show.letGo() })
         show.safariHolds = { [weak photos] in photos?.isHeld == true }

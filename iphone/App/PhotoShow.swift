@@ -87,6 +87,7 @@ final class PhotoShow: ObservableObject {
     /// The TV shows what is open now.
     func letGo() {
         isHeld = false; letGoSafari(); isHolding = false
+        changed = .distantPast; before = .distantPast // the swipes meanwhile say nothing about how fast this one is
         notes.add("Let go")
         if isInFront || !showSafari() { draw() }
     }
@@ -249,7 +250,7 @@ final class PhotoShow: ObservableObject {
     private func draw() {
         if holds { return }
         if isOn, part == nil, let photo = loaded[at] {
-            isSmall = changed.timeIntervalSince(before) < 0.4 // they fly past: a small one keeps up
+            isSmall = changed != .distantPast && changed.timeIntervalSince(before) < 0.4 // they fly past: a small one keeps up
             send(isSmall ? photo.small : photo.full)
         }
         isStale = true
@@ -269,7 +270,7 @@ final class PhotoShow: ObservableObject {
 
     private func drawOnce() async {
         let i = at, wasOn = isOn, part = part, photo = loaded[i], picture = part == nil ? photo?.picture : whole ?? photo?.picture
-        guard server != nil, let video, picture != nil || !isOn else { return } // still loading: keep the last one up
+        guard server != nil, picture != nil || !isOn else { return } // still loading: keep the last one up
         func make(large: Bool = false, quickly: Bool = false) async -> Data? {
             await Task.detached(priority: .userInitiated) { PhotoRenderer.still(picture, part: part, large: large, quickly: quickly) }.value
         }
@@ -288,9 +289,6 @@ final class PhotoShow: ObservableObject {
             guard await rests(3), let copy = await make(large: true), !isStale else { return }
             send(copy, again: true)
         }
-        // The video below the picture, for the projector app.
-        guard await rests(10), let frame = await Task.detached(priority: .utility, operation: { PhotoRenderer.compose(picture, part: part) }).value, !isStale else { return }
-        video.capture(frame.buffer, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()), now: true, whole: part == nil)
     }
 }
 
