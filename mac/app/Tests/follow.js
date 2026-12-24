@@ -125,9 +125,9 @@ async function startZen(at) {
       const colour = Math.max(p[0], p[1], p[2]) < 25 ? 'black' : 'ABC'[p.indexOf(Math.max(p[0], p[1], p[2]))];
       return colour + (lines > 150 ? ' sharp' : '') + (colour === 'black' || corner ? '' : ' zoomed');
     });
-    const expect = async (want, what) => {
+    const expect = async (want, what, limit = 12000) => {
       const from = Date.now(); let now;
-      while ((now = await seen()) !== want) { if (Date.now() - from > 12000) assert.fail(`${what}: wanted ${want}, TV shows ${now}. Asked: ${asked}`); await tv.waitForTimeout(50); }
+      while ((now = await seen()) !== want) { if (Date.now() - from > limit) assert.fail(`${what}: wanted ${want}, TV shows ${now}. Asked: ${asked}`); await tv.waitForTimeout(50); }
       console.log(`${what}: ${want}, ${Date.now() - from} ms`); return Date.now() - from;
     };
     await expect('black', 'before anything is open');
@@ -156,7 +156,16 @@ async function startZen(at) {
     assert.equal(await post({}), 403); assert.equal(await post({ Origin: 'https://evil.example' }), 403); assert.equal(await seen(), 'B sharp', 'websites cannot control the TV');
     await page.evaluate(() => go('')); await expect('black', 'back to the grid');
     await page.evaluate(() => go('C')); await expect('C sharp', 'open another');
-    await page.close(); await expect('black', 'close the tab');
+    if (session.muted) { // with sound switched off; the TV page comes back by itself after the app restarts
+      const restart = (sound) => execSync(`pkill -x WiFiScreenShare; sleep 1; defaults write com.example.wifiscreenshare sendsSound -bool ${sound}; open /tmp/try/Castaway.app`);
+      restart(false); await tv.waitForFunction(() => document.getElementById('panel').className === '', null, { timeout: 15000 });
+      await expect('C sharp', 'the app restarted', 25000);
+      await page.evaluate(() => film()); await expect('A', 'a video without sound');
+      await tv.evaluate(() => { window.loudest = 0; }); await page.waitForTimeout(2000);
+      assert.equal(await tv.evaluate(() => window.loudest), 0, 'the TV must be silent'); assert.equal(await session.muted(), false, 'the Mac plays the sound itself');
+      restart(true); await page.waitForTimeout(3000);
+    }
+    await page.close(); await expect('black', 'close the tab', 25000);
     assert(!asked.some((a) => a.startsWith('REFUSED')), asked.join());
     console.log('PASS');
   } finally { await session.quit(); await plain.close(); google.close(); google.closeAllConnections(); }

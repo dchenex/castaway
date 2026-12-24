@@ -21,6 +21,10 @@ final class Sharer: NSObject, ObservableObject {
             if isSharing, !isFollowing, let filter { Task { await share(filter) } }
         }
     }
+    /// When off, the TV is silent and the Mac plays its sound as usual. Changing it takes effect at once.
+    @Published var sendsSound = UserDefaults.standard.object(forKey: "sendsSound") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sendsSound, forKey: "sendsSound"); feed?.sendsSound = sendsSound }
+    }
     private var quality: VideoPipeline.Quality { sharpest ? .sharp : .smooth }
     private var filter: SCContentFilter?
 
@@ -41,6 +45,7 @@ final class Sharer: NSObject, ObservableObject {
             let server = StreamServer(page: try Data(contentsOf: url), code: code, maxBacklog: 16_000_000)
             port = try Self.start(server)
             feed = Feed(server: server, quality: quality)
+            feed?.sendsSound = sendsSound
         } catch {
             problem = "Could not start sharing on this network: \(error)"
         }
@@ -50,10 +55,10 @@ final class Sharer: NSObject, ObservableObject {
             self?.feed?.video.capture(picture, orientation: orientation, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }
         photos.prepare = { [weak self] film in self?.feed?.video.setQuality(film ? .smooth : .sharp) }
-        photos.hasTV = { [weak self] in (self?.feed?.server.viewerCount ?? 0) > 0 }
+        photos.playsOnTV = { [weak self] in self?.sendsSound == true && (self?.feed?.server.viewerCount ?? 0) > 0 }
         if let feed {
-            photos.sound = { [video = feed.video, server = feed.server] samples, rate, time in
-                if server.viewerCount > 0, let time = video.streamTime(time) { server.sendAudio(samples, rate: rate, time: time) }
+            photos.sound = { [feed, video = feed.video, server = feed.server] samples, rate, time in
+                if feed.sendsSound, server.viewerCount > 0, let time = video.streamTime(time) { server.sendAudio(samples, rate: rate, time: time) }
             }
         }
         let picker = SCContentSharingPicker.shared
@@ -209,6 +214,7 @@ final class Feed: NSObject, SCStreamOutput {
     let server: StreamServer
     let videoQueue = DispatchQueue(label: "capture.video"), audioQueue = DispatchQueue(label: "capture.audio")
     let video: VideoPipeline
+    var sendsSound = true
 
     init(server: StreamServer, quality: VideoPipeline.Quality) {
         self.server = server
@@ -224,7 +230,7 @@ final class Feed: NSObject, SCStreamOutput {
         switch type {
         case .screen: // unchanged screens arrive without a picture; the pipeline repeats the last one
             if let image = sampleBuffer.imageBuffer { video.capture(image, orientation: .up, time: sampleBuffer.presentationTimeStamp) }
-        case .audio: server.sendAudio(sampleBuffer, timedBy: video)
+        case .audio: if sendsSound { server.sendAudio(sampleBuffer, timedBy: video) }
         default: break
         }
     }

@@ -19,7 +19,8 @@ final class PhotoFollower: ObservableObject {
     /// Called before the first picture of a video, and again when photos are back.
     var prepare: (_ film: Bool) -> Void = { _ in }
     var sound: FilmPlayer.Sound = { _, _, _ in }
-    var hasTV: () -> Bool = { false }
+    /// Whether a TV plays the sound of videos, so that the browser should not.
+    var playsOnTV: () -> Bool = { false }
 
     private(set) var isOn = false
     private var link: PhotoLink?
@@ -85,7 +86,7 @@ final class PhotoFollower: ObservableObject {
                 }, sound: sound)
             }
             film?.follow(now)
-            return hasTV() ? "sound" : "quiet"
+            return playsOnTV() ? "sound" : "quiet"
         case .filmEnd:
             if new == number { endFilm(); draw() }
         case .bytes(let data, let from): film?.bytes.deliver(data, from: from)
