@@ -62,8 +62,10 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
       r.on('data', (d) => { buf = Buffer.concat([buf, d]); while (buf.length >= 5 && buf.length >= 5 + buf.readUInt32BE(1)) { const end = 5 + buf.readUInt32BE(1); all.push([buf[0], buf.subarray(5, end)]); buf = buf.subarray(end); } });
       setTimeout(() => { r.destroy(); ok({ stills: all.filter((p) => p[0] === 6).length, frames: all.filter((p) => p[0] === 3).length, sound: all.filter((p) => p[0] === 4).length, pings: all.filter((p) => p[0] === 5).length, film: Buffer.concat(all.filter((p) => p[0] === 2 || p[0] === 3).map((p) => p[1])) }); }, 8000);
     }).on('error', no));
-    await tv.waitForTimeout(2500); // until the app has noticed that the other pages are gone; it takes four at most
-    const [old, app, oldApp] = await Promise.all([gets({ 'User-Agent': 'Mozilla/5.0 (Web0S; Linux/SmartTV)' }), gets({ 'User-Agent': 'Dalvik/2.1.0' }, '&px=1920'), gets({ 'User-Agent': 'Dalvik/2.1.0' })]);
+    await tv.waitForTimeout(3500); // until the app has noticed that the other pages are gone; it takes four at most
+    const [old, app, oldApp] = await Promise.all([gets({ 'User-Agent': 'Mozilla/5.0 (Web0S; Linux/SmartTV)' }), gets({ 'User-Agent': 'Dalvik/2.1.0' }, '&px=1920'), gets({ 'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 14; Chromecast)' })]);
+    await tv.waitForTimeout(3500); const nameless = await gets({});
+    assert(nameless.stills && !nameless.frames, 'only the old projector app itself may get the note');
     const { film, ...rest } = oldApp; console.log('in 8 s with a photo up, an old page gets', old, 'the projector app', app, 'an old one', rest);
     assert(old.stills >= 3 && !old.frames, 'an old page must get it again');
     assert(app.stills <= 2 && !app.frames && !app.sound && app.pings >= 6, 'the projector app gets the photo, no video, and a sign of life');

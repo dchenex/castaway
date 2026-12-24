@@ -192,11 +192,11 @@ final class StreamServer {
     }
 
     private func answer(_ fd: Int32) {
-        guard let (target, isBrowser) = readTarget(fd) else { return reply(fd, "400 Bad Request") }
+        guard let (target, isAndroidApp) = readTarget(fd) else { return reply(fd, "400 Bad Request") }
         let parts = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         let path = String(parts[0])
         let fields = parts.count > 1 ? parts[1].split(separator: "&").map(String.init) : []
-        if path == "/stream" { return stream(fd, fields, isBrowser) }
+        if path == "/stream" { return stream(fd, fields, isAndroidApp) }
         if path == "/report" {
             lock.lock(); let refusal = refusal(fields); lock.unlock()
             if let refusal { return reply(fd, refusal) }
@@ -225,11 +225,11 @@ final class StreamServer {
         return "403 Forbidden"
     }
 
-    private func stream(_ fd: Int32, _ fields: [String], _ isBrowser: Bool) {
+    private func stream(_ fd: Int32, _ fields: [String], _ isAndroidApp: Bool) {
         let viewer = Viewer(), key = ObjectIdentifier(viewer)
         if fields.contains("max=2160") { viewer.maxHeight = 2160 }
         if let width = fields.first(where: { $0.hasPrefix("px=") }).flatMap({ Int($0.dropFirst(3)) }) { viewer.width = width }
-        let asksForPictures = fields.contains { $0.hasPrefix("px=") }, isOldApp = !isBrowser && !asksForPictures
+        let asksForPictures = fields.contains { $0.hasPrefix("px=") }, isOldApp = isAndroidApp && !asksForPictures
         lock.lock()
         if let kept { viewer.queue = [kept] }
         var refusal = refusal(fields)
@@ -273,7 +273,7 @@ final class StreamServer {
         }
     }
 
-    private func readTarget(_ fd: Int32) -> (target: String, isBrowser: Bool)? {
+    private func readTarget(_ fd: Int32) -> (target: String, isAndroidApp: Bool)? {
         var head = Data(), chunk = [UInt8](repeating: 0, count: 2048)
         while head.range(of: Data("\r\n\r\n".utf8)) == nil {
             let n = recv(fd, &chunk, chunk.count, 0)
@@ -281,8 +281,8 @@ final class StreamServer {
             head.append(contentsOf: chunk[0..<n])
         }
         let line = String(decoding: head.prefix { $0 != 13 }, as: UTF8.self).split(separator: " ")
-        let isBrowser = String(decoding: head, as: UTF8.self).lowercased().contains("\r\nuser-agent: mozilla") // the projector app is none
-        return line.count == 3 && line[0] == "GET" ? (String(line[1]), isBrowser) : nil
+        let isAndroidApp = String(decoding: head, as: UTF8.self).lowercased().contains("\r\nuser-agent: dalvik") // how Android names its apps. No browser says that
+        return line.count == 3 && line[0] == "GET" ? (String(line[1]), isAndroidApp) : nil
     }
 
     private func reply(_ fd: Int32, _ status: String, _ body: Data = Data(), type: String = "text/html; charset=utf-8") {

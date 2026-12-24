@@ -130,7 +130,7 @@ func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     var to = sockaddr_in(); to.sin_family = sa_family_t(AF_INET); to.sin_port = port.bigEndian; to.sin_addr.s_addr = inet_addr("127.0.0.1")
     precondition(withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0)
-    let ask = "GET /stream?code=4821&max=2160 HTTP/1.1\r\n\r\n"; send(fd, ask, ask.utf8.count, 0)
+    let ask = "GET /stream?code=4821&max=2160&px=3840 HTTP/1.1\r\n\r\n"; send(fd, ask, ask.utf8.count, 0)
     Thread.detachNewThread {
         var chunk = [UInt8](repeating: 0, count: 1 << 20)
         while true { let n = recv(fd, &chunk, chunk.count, 0); if n <= 0 { return }; box.add(chunk[0..<n]) }

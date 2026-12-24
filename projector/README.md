@@ -16,15 +16,11 @@ or fee.
 Open **Castaway** on the projector. It finds the Mac by itself and asks for the four-digit
 code once. Press OK while a picture is showing to see its size and the output size.
 
+Photos are shown as pictures, never as video. A Chromecast with Google TV draws them in 1080p, whatever their size, and
+only video in 4K: tested on a real one with a card of one-pixel lines. So the Mac makes the pictures in the size
+the device draws in. Real videos and a shared screen play as video, at up to 4K.
+
 `castaway://192.168.1.20:8080/4821` opens the app straight to a Mac.
-
-## The 4K check
-
-Press OK twice while a picture is showing, or choose **4K check** while the app looks for the Mac. It shows one test
-card in five ways: as video, drawn by the app, drawn in video colors, as a JPEG file given to the video chip, and
-as a menu (always 1080p on these devices). On a way that really reaches the screen in 4K, all three boxes look equally
-bright; the outer two turn darker when pixels were lost. Android has no way for an app to find this out by itself.
-`Tests/cards.py` draws the cards.
 
 ## Work on it
 
