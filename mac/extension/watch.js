@@ -34,16 +34,19 @@
     catch { timers.forEach(clearInterval); return Promise.resolve(null); } // the extension was updated; this copy is done
   }
 
-  let id = null;
+  let id = null, shown = null;
   function look() {
     const img = openPhoto(), src = img && address(img), now = openId();
-    if (src ? !current || identity(src) !== identity(current) : current && !photoIsOpen()) {
+    if (src && current && now === shown && identity(src) !== identity(current)) { // it is on the TV already
+      current = src; shown = null;
+      tell({ type: 'opened', src, id, seq });
+    } else if (src ? !current || identity(src) !== identity(current) : current && !photoIsOpen()) {
       current = src; seq = Date.now(); lastBeat = seq; id = now; view = 'whole';
       tell(src ? { type: 'show', src, id, seq } : { type: 'clear', seq });
     } else if (now && now !== id) { // the address changes before the picture does; it may be here already
       id = now;
       const early = Date.now();
-      tell({ type: 'early', id, seq: early }).then((answer) => { if (answer === 'shown' && early > seq) { seq = early; view = 'whole'; } });
+      tell({ type: 'early', id, seq: early }).then((answer) => { if (answer === 'shown' && early > seq) { seq = early; view = 'whole'; shown = now; current ??= 'early'; } });
     } else if (document.visibilityState === 'visible' && Date.now() - lastBeat > 2000) {
       lastBeat = Date.now();
       const asked = seq;
@@ -55,21 +58,34 @@
     film();
   }
 
+  const idOf = (a) => a.href.match(/\/photo\/([^/?#]+)(?=[?#]|$)/)?.[1];
+  function thumbnail(a) {
+    const tile = a?.querySelector('[style*="background-image"], [data-latest-bg], img');
+    const src = tile && (tile.dataset.latestBg || tile.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] || tile.src);
+    return src && isGoogles(src) ? src : null;
+  }
+
+  // Resting on a photo in the grid is a good sign that it is about to be opened.
+  let resting = 0;
+  document.addEventListener('mouseover', (e) => {
+    clearTimeout(resting);
+    const a = e.target.closest?.('a[href*="/photo/"]'), src = thumbnail(a);
+    if (src && !photoIsOpen()) resting = setTimeout(() => tell({ type: 'likely', src, id: idOf(a) }), 200);
+  }, { passive: true });
+
   // The photos before and after this one: from the grid behind it, or else from what the viewer has loaded.
-  let told = '';
+  let told = '', lastAt = -1, step = 1;
   function neighbours(img) {
     if (!img || !current) return;
-    const near = [];
-    const idOf = (a) => a.href.match(/\/photo\/([^/?#]+)(?=[?#]|$)/)?.[1];
+    const near = [], moved = (at) => { if (lastAt >= 0 && at !== lastAt) step = at < lastAt ? -1 : 1; lastAt = at; };
     const grid = [...document.querySelectorAll('a[href*="/photo/"]')], at = id ? grid.findIndex((a) => idOf(a) === id) : -1;
-    if (at >= 0) for (const a of [grid[at + 1], grid[at - 1]]) {
-      const tile = a?.querySelector('[style*="background-image"], [data-latest-bg], img');
-      const src = tile && (tile.dataset.latestBg || tile.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] || tile.src);
-      if (src && isGoogles(src)) near.push({ src, id: idOf(a) });
+    if (at >= 0) {
+      moved(at); // two further on in the same direction, and one back
+      for (const a of [grid[at + step], grid[at + 2 * step], grid[at - step]]) { const src = thumbnail(a); if (src) near.push({ src, id: idOf(a) }); }
     }
     if (!near.length) {
       const all = photos().filter((p) => p.naturalWidth > 500 || p.naturalHeight > 500), here = all.indexOf(img);
-      for (const p of [all[here + 1], all[here - 1]]) if (p && identity(address(p)) !== identity(current)) near.push({ src: address(p) });
+      for (const p of [all[here + 1], all[here - 1], all[here + 2]]) if (p && identity(address(p)) !== identity(current)) near.push({ src: address(p) });
     }
     const key = seq + near.map((n) => identity(n.src)).join();
     if (near.length && key !== told) { told = key; tell({ type: 'near', near, seq }); }

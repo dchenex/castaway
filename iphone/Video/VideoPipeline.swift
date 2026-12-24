@@ -61,11 +61,12 @@ final class VideoPipeline {
         return muxer.streamTime(seconds)
     }
 
-    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime) {
+    /// `now` skips the wait that keeps to the frame rate, for a picture that just changed.
+    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime, now: Bool = false) {
         queue.sync {
             guard !paused else { return }
             last = (image, orientation)
-            guard (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
+            guard now || (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
             encode(image, orientation, time)
         }
     }

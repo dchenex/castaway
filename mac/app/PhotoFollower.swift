@@ -15,7 +15,14 @@ final class PhotoFollower: ObservableObject {
     /// Whether a video is open instead of a photo.
     @Published private(set) var isFilm = false
 
-    var show: (CVPixelBuffer, CGImagePropertyOrientation) -> Void = { _, _ in }
+    /// How long the last change of photo took, in seconds since it was opened in the browser.
+    struct Timing { var ahead = false, arrived = 0.0, drawn = 0.0, onTV: Double?, sharp: Double?, behind: Double? }
+    @Published private(set) var timing: Timing?
+
+    /// Sends a picture to the TV, and returns when that was on this Mac's clock.
+    var show: (CVPixelBuffer, CGImagePropertyOrientation) -> Double = { _, _ in 0 }
+    /// Sends a small copy ahead of picture `id`, or, without a copy, the time at which `show` sent it.
+    var still: (_ id: UInt32, _ copy: Data, _ time: Double?) -> Void = { _, _, _ in }
     /// Called before the first picture of a video, and again when photos are back.
     var prepare: (_ film: Bool) -> Void = { _ in }
     var sound: FilmPlayer.Sound = { _, _, _ in }
@@ -62,10 +69,14 @@ final class PhotoFollower: ObservableObject {
             else if new != number { return "resend" }
         case .clear:
             if new >= number { clear() }
-        case .photo(let data, let newStep):
+        case .photo(let data, let newStep, let ahead):
             // Never let an older photo, or a rougher copy of this one, replace what is showing.
             guard new > number || (new == number && newStep > step) else { return "old" }
-            if new > number { endFilm(); original = nil; view = nil }
+            if new > number {
+                endFilm(); original = nil; view = nil
+                opened = Double(new) / 1000; sent = [:]
+                timing = Timing(ahead: ahead, arrived: Date().timeIntervalSince1970 - opened)
+            }
             number = new; step = newStep
             decode(data, whole: newStep == 3)
         case .view(let part):
@@ -82,7 +93,7 @@ final class PhotoFollower: ObservableObject {
                 film = FilmPlayer(now, show: { [weak self] picture, orientation in
                     guard let self, self.isOn else { return }
                     if isFirst { isFirst = false; self.isFilm = true; self.prepare(true) }
-                    self.show(picture, orientation)
+                    _ = self.show(picture, orientation)
                 }, sound: sound)
             }
             film?.follow(now)
@@ -118,6 +129,15 @@ final class PhotoFollower: ObservableObject {
     }
 
     private var isDrawing = false, isStale = false
+    private var opened = 0.0, sent: [UInt32: Double] = [:], pictures: UInt32 = 0 // when, in seconds since 1970
+
+    /// What a TV says about a picture: that its small copy is up, or that the sharp one is.
+    func report(_ report: [String: Double]) {
+        guard let id = report["id"].flatMap({ UInt32(exactly: $0) }), let sent = sent[id], timing != nil else { return }
+        if let still = report["still"], timing?.onTV == nil { timing?.onTV = sent - opened + still / 1000 }
+        if let sharp = report["sharp"], step > 1, timing?.sharp == nil { timing?.sharp = sent - opened + sharp / 1000 }
+        if let behind = report["behind"] { timing?.behind = behind / 1000 }
+    }
 
     /// Draws the latest state. While zooming, changes that arrive during a drawing are drawn together after it.
     private func draw() {
@@ -127,21 +147,34 @@ final class PhotoFollower: ObservableObject {
         Task {
             while isStale {
                 isStale = false
-                await drawOnce(quickly: view != nil)
+                await drawOnce(quickly: view != nil, isNew: true)
                 if view != nil, !isStale { // once it rests, draw it properly
                     try? await Task.sleep(nanoseconds: 120_000_000)
-                    if !isStale { await drawOnce(quickly: false) }
+                    if !isStale { await drawOnce(quickly: false, isNew: false) }
                 }
             }
             isDrawing = false
         }
     }
 
-    private func drawOnce(quickly: Bool) async {
+    private func drawOnce(quickly: Bool, isNew: Bool) async {
         guard isOn, !isFilm else { return }
         let picture = view == nil ? photo : original ?? photo, part = view
+        pictures += 1
+        let id = pictures
+        if isNew, let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part) }).value {
+            guard isOn, !isFilm else { return }
+            still(id, copy, nil)
+            let now = Date().timeIntervalSince1970
+            if sent.isEmpty, picture != nil { timing?.drawn = now - opened - (timing?.arrived ?? 0) }
+            sent[id] = now
+            if sent.count > 50 { sent = [id: now] }
+            if isStale { return } // already something newer to draw
+        }
         let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(picture, part: part, quickly: quickly) }.value
-        if let frame, isOn, !isFilm { show(frame.buffer, .up) }
+        guard let frame, isOn, !isFilm else { return }
+        let time = show(frame.buffer, .up)
+        if isNew { still(id, Data(), time) }
     }
 }
 

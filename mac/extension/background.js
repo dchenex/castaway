@@ -25,7 +25,10 @@ async function photo(src, tab) {
   return blob;
 }
 
-async function pass(blob, seq, step) { if (seq === newest) await toApp(`/photo?step=${step}`, seq, await blob); }
+async function pass(blob, seq, step, ahead) {
+  const photo = await blob;
+  if (seq === newest) await toApp(`/photo?step=${step}${ahead ? '&ahead' : ''}`, seq, photo);
+}
 
 // 4K copies of the photos around the open one, the latest used last.
 const kept = new Map();
@@ -34,11 +37,11 @@ function sharp(src, id, tab) {
   let copy = kept.get(key);
   if (!copy) {
     copy = { photo: photo(at4K(src), tab) };
-    copy.photo.catch(() => { if (kept.get(key) === copy) kept.delete(key); });
+    copy.photo.then(() => { copy.done = true; }, () => { if (kept.get(key) === copy) kept.delete(key); });
   }
   if (id) copy.id = id;
   kept.delete(key); kept.set(key, copy);
-  if (kept.size > 6) kept.delete(kept.keys().next().value);
+  if (kept.size > 8) kept.delete(kept.keys().next().value);
   return copy.photo;
 }
 
@@ -46,8 +49,8 @@ let open = {};
 async function show({ src, id, seq }, tab) {
   open = { src, seq };
   // The copy already on screen arrives at once; the 4K one replaces it a moment later.
-  const quick = kept.has(identity(src)) || at4K(src) === src ? null : photo(src, tab).then((p) => pass(p, seq, 1)).catch(() => {});
-  await sharp(src, id, tab).then((p) => pass(p, seq, 2)).catch((e) => console.warn(e.message));
+  const ahead = kept.get(identity(src))?.done, quick = ahead || at4K(src) === src ? null : photo(src, tab).then((p) => pass(p, seq, 1)).catch(() => {});
+  await sharp(src, id, tab).then((p) => pass(p, seq, 2, ahead)).catch((e) => console.warn(e.message));
   await quick;
 }
 
@@ -59,13 +62,18 @@ async function handle(message, tab) {
     await show(message, tab);
   } else if (type === 'early') {
     const copy = [...kept.values()].find((c) => c.id === message.id);
-    if (!copy) return 'none';
+    if (!copy?.done) return 'none';
     newest = seq; endFilm();
-    await pass(copy.photo, seq, 2);
+    await pass(copy.photo, seq, 2, true);
     return 'shown';
+  } else if (type === 'opened') { // the one that 'early' has shown already
+    open = { src: message.src, seq };
+  } else if (type === 'likely') {
+    if (await (await toApp('/beat', 0)).text() !== 'off') await sharp(message.src, message.id, tab);
   } else if (type === 'near') {
     if (await (await toApp('/beat', seq)).text() === 'off') return; // nobody is watching
-    for (const { src, id } of message.near) if (seq === newest) await sharp(src, id, tab).catch(() => {});
+    await kept.get(identity(open.src || ''))?.photo.catch(() => {}); // the open photo goes first
+    if (seq === newest) await Promise.allSettled(message.near.map(({ src, id }) => sharp(src, id, tab)));
   } else if (type === 'view') {
     await toApp('/view', seq, message.view);
     if (message.view !== 'whole' && open.seq <= seq && !open.whole) { // the first zoom needs more pixels

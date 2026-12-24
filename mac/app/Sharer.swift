@@ -52,8 +52,15 @@ final class Sharer: NSObject, ObservableObject {
         UserDefaults.standard.removeObject(forKey: "googleClient") // left by version 0.6
         BrowserExtension.refresh()
         photos.show = { [weak self] picture, orientation in
-            self?.feed?.video.capture(picture, orientation: orientation, time: CMClockGetTime(CMClockGetHostTimeClock()))
+            let time = CMClockGetTime(CMClockGetHostTimeClock())
+            self?.feed?.video.capture(picture, orientation: orientation, time: time, now: self?.photos.isFilm == false)
+            return time.seconds
         }
+        photos.still = { [weak self] id, copy, time in
+            guard let feed = self?.feed else { return }
+            feed.server.sendStill(copy, id: id, time: time.flatMap(feed.video.streamTime) ?? .infinity)
+        }
+        feed?.server.onReport = { [weak self] report in Task { @MainActor in self?.photos.report(report) } }
         photos.prepare = { [weak self] film in self?.feed?.video.setQuality(film ? .smooth : .sharp) }
         photos.playsOnTV = { [weak self] in self?.sendsSound == true && (self?.feed?.server.viewerCount ?? 0) > 0 }
         if let feed {
