@@ -29,8 +29,7 @@
       ],
       "js": [
         "read.js",
-        "watch.js",
-        "hold.js"
+        "watch.js"
       ],
       "run_at": "document_idle"
     },

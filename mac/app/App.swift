@@ -15,8 +15,8 @@ struct WiFiScreenShareApp: App {
             MenuBarMenu(sharer: sharer)
         } label: { // the menu bar is in sight while the browser is in front
             HStack {
-                Image(systemName: sharer.stage == .live ? "tv.fill" : sharer.stage == .held ? "pause.fill" : "tv")
-                if sharer.stage == .live { Text("On TV") } else if sharer.stage == .held { Text("Held on TV") }
+                Image(systemName: sharer.stage == .live ? "tv.fill" : "tv")
+                if sharer.stage == .live { Text("On TV") }
             }
         }
     }
@@ -61,7 +61,10 @@ struct ContentView: View {
                     Button("Screen or window…") { sharer.choose() }
                     if sharer.isSharing || sharer.isFollowing { Button("Stop", role: .destructive) { sharer.stop() } }
                 }.controlSize(.large)
-                if sharer.isFollowing { HoldButton(photos: sharer.photos, hold: sharer.hold); FollowView(photos: sharer.photos) }
+                if sharer.isFollowing {
+                    ClearButton(photos: sharer.photos, clear: sharer.clearTV)
+                    FollowView(photos: sharer.photos)
+                }
                 Toggle("Send sound to the TV", isOn: $sharer.sendsSound).toggleStyle(.switch)
                 if sharer.isSharing && sharer.sendsSound {
                     Text("Mute your Mac if you hear it twice.").font(.caption).foregroundStyle(.secondary)
@@ -81,7 +84,6 @@ struct StageBanner: View {
     private var look: (title: String, symbol: String, colour: Color) {
         switch stage {
         case .live: ("On your TV now", "dot.radiowaves.left.and.right", .red)
-        case .held: ("Held on your TV", "pause.circle.fill", .indigo)
         case .ready: ("Nothing on your TV", "tv", Color.secondary.opacity(0.15))
         case .noTV: ("No TV connected", "tv.slash", Color.secondary.opacity(0.15))
         case .off: ("Not streaming", "stop.circle", Color.secondary.opacity(0.15))
@@ -98,7 +100,7 @@ struct StageBanner: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(stage == .live || stage == .held ? Color.white : Color.primary)
+        .foregroundStyle(stage == .live ? Color.white : Color.primary)
         .padding(12).background(look.colour, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
     }
@@ -110,7 +112,7 @@ struct MenuBarMenu: View {
 
     var body: some View {
         Text(sharer.status)
-        if sharer.isFollowing { HoldButton(photos: sharer.photos, hold: sharer.hold) }
+        if sharer.isFollowing { ClearButton(photos: sharer.photos, clear: sharer.clearTV) }
         if sharer.isSharing || sharer.isFollowing { Button("Stop") { sharer.stop() } }
         else { Button("Show photos I open") { sharer.follow() } }
         Divider()
@@ -174,15 +176,12 @@ struct ColourCheckMenu: View {
     }
 }
 
-/// Keeps the open photo on the TV while you look for the next one.
-struct HoldButton: View {
+/// Photos stay on the TV until the next one, so this takes the last one off.
+struct ClearButton: View {
     @ObservedObject var photos: PhotoFollower
-    let hold: (Bool) -> Void
+    let clear: () -> Void
 
-    var body: some View {
-        if photos.isHeld { Button("Let Go of the Photo") { hold(false) } }
-        else { Button("Hold This Photo on the TV") { hold(true) }.disabled(!photos.canHold) }
-    }
+    var body: some View { Button("Clear the TV", action: clear).disabled(photos.photo == nil && !photos.isFilm) }
 }
 
 struct FollowView: View {
@@ -191,7 +190,7 @@ struct FollowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Use your Mac as normal. Only a photo or video you open in Google Photos goes to the TV.").fixedSize(horizontal: false, vertical: true)
+            Text("Use your Mac as normal. Only a photo or video you open in Google Photos goes to the TV. The last photo stays there until you open another.").fixedSize(horizontal: false, vertical: true)
             if photos.isLinked {
                 Label("Connected to Google Photos", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 switch photos.outdated {
@@ -207,7 +206,7 @@ struct FollowView: View {
                 ZStack {
                     Color.black
                     if photos.isFilm { Label("Video playing on the TV", systemImage: "play.fill").font(.caption).foregroundStyle(.white) }
-                    else if let photo = photos.shown.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
+                    else if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
                 }
                 .aspectRatio(16 / 9, contentMode: .fit).frame(width: 240).clipShape(RoundedRectangle(cornerRadius: 6))
                 if let t = photos.timing, let onTV = t.onTV {

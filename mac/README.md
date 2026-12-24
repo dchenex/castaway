@@ -17,7 +17,7 @@ Needs macOS 14 or newer and no particular browser on the Mac.
 3. To show photos, leave **Photos I open** on and follow the steps under **Set up the browser extension** once.
    Then use your Mac as normal: when you open a photo in Google Photos, the TV shows it at
    up to 4K, and zooms in when you do. Videos play there too, at up to 1080p, and the browser tab
-   is muted meanwhile so that you hear only the TV. When you leave the photo, the TV goes black. Nothing else is sent.
+   is muted meanwhile so that you hear only the TV. The last photo stays on the TV until you open another or press **Clear the TV**. Nothing else is sent.
 4. To show everything instead, click **Screen or window**. Sound is included; turn off
    **Send sound to the TV** to keep it on the Mac.
 

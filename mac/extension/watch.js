@@ -52,7 +52,7 @@
       const asked = seq;
       tell({ type: 'beat', seq: current ? seq : stripSeq }).then((answer) => {
         if (answer === 'resend' && !current) stripKey = '';
-        if (answer === 'resend' && current && asked === seq) { view = 'whole'; told = ''; tell({ type: 'show', src: current, id, seq }); }
+        if ((answer === 'resend' || answer === 'kept') && current && asked === seq) { view = 'whole'; told = ''; tell({ type: 'show', src: current, id, seq }); }
       });
     }
     neighbours(img);
@@ -75,14 +75,14 @@
     if (src && !photoIsOpen()) resting = setTimeout(() => tell({ type: 'likely', src, id: idOf(a) }), 200);
   }, { passive: true });
 
-  // While browsing the grid, the TV has a row of small photos along its bottom: those around the mouse, or in the middle.
-  let mouse = null, stripKey = '', stripSeq = 0, stripAt = 0, drawing = false;
+  // Until a photo has been opened, the TV has a row of small photos along its bottom while you browse the grid: those around the mouse, or in the middle.
+  let mouse = null, stripKey = '', stripSeq = 0, stripAt = 0, stripOff = 0, drawing = false;
   document.addEventListener('mousemove', (e) => { mouse = [e.clientX, e.clientY]; }, { passive: true });
   // A finger scrolls faster than a mouse, so there the TV gets a shorter row, more often.
   const isTouched = matchMedia('(pointer: coarse)').matches;
   function strip() {
-    if (photoIsOpen()) { stripKey = ''; stripSeq = 0; return; } // the photo takes its place
-    if (document.visibilityState === 'visible' && (drawing || Date.now() - stripAt < (isTouched ? 90 : 250))) return;
+    if (photoIsOpen()) { stripKey = ''; stripSeq = stripOff = 0; return; } // the photo takes its place
+    if (document.visibilityState === 'visible' && (drawing || Date.now() < stripOff || Date.now() - stripAt < (isTouched ? 90 : 250))) return;
     stripAt = Date.now();
     const tiles = new Map();
     if (document.visibilityState === 'visible') for (const a of document.querySelectorAll('a[href*="/photo/"]')) {
@@ -100,7 +100,10 @@
     const row = all.slice(first, at + around + 1).map(({ src, id, ratio }) => ({ src, id, ratio })), key = row.map((t) => t.id).join() + at + !!under;
     if (key === stripKey) return;
     stripKey = key; stripSeq = Date.now(); drawing = true;
-    tell({ type: 'strip', row, at: at - first, marked: !!under, seq: stripSeq }).then(() => { drawing = false; });
+    tell({ type: 'strip', row, at: at - first, marked: !!under, seq: stripSeq }).then((answer) => {
+      drawing = false;
+      if (answer === 'kept') { stripOff = Date.now() + 3000; stripKey = ''; } // the last photo is on the TV; ask again now and then
+    });
   }
 
   // The photos before and after this one: from the grid behind it, or else from what the viewer has loaded.
