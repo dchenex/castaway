@@ -45,6 +45,9 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show, tvs: tvs) }
         .onAppear { if Shared.followsSafari { safari.start() } }
+        #if targetEnvironment(simulator)
+        .onAppear { SwipeTest.run(show) }
+        #endif
         .onAppear { tvs.closesBrowserFirst = true; tvs.closed = { show.notes.add("LG: closing its browser first: \($0 ?? "done")") } }
         .onChange(of: phase) { now in
             if now == .active { show.resume(); safari.checkExtension(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
@@ -53,7 +56,7 @@ struct ContentView: View {
         .onChange(of: picked) { items in
             guard !items.isEmpty else { return }
             picked = []
-            show.start(items)
+            show.start(items.map(PhotoShow.Source.chosen))
         }
         .onReceive(tick) { _ in if phase == .active { show.wake() } }
     }

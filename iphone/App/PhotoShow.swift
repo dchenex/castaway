@@ -5,7 +5,15 @@ import SwiftUI
 /// Serves the TV while the app is open, and shows whichever photo is on the phone, as far as it is zoomed in.
 @MainActor
 final class PhotoShow: ObservableObject {
-    typealias Source = PhotosPickerItem
+    enum Source: Sendable {
+        case chosen(PhotosPickerItem), file(URL) // files are for tests
+        func data() async -> Data? {
+            switch self {
+            case .chosen(let item): return try? await item.loadTransferable(type: Data.self)
+            case .file(let url): return try? Data(contentsOf: url)
+            }
+        }
+    }
     struct Loaded: Sendable { let picture: Picture, small: Data, full: Data, width: Int, height: Int, took: String }
 
     @Published private(set) var isOn = false
@@ -142,7 +150,7 @@ final class PhotoShow: ObservableObject {
     }
 
     private nonisolated static func open(_ source: Source) async -> CGImageSource? {
-        (try? await source.loadTransferable(type: Data.self)).flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+        await source.data().flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
     }
 
     /// The photo for the phone's screen, and as files for the TV.
@@ -161,7 +169,7 @@ final class PhotoShow: ObservableObject {
         guard loaded[i] == nil, loading[i] == nil, !failed.contains(i) else { return }
         let source = sources[i], show = showID, from = Date()
         loading[i] = Task {
-            let data = try? await source.loadTransferable(type: Data.self)
+            let data = await source.data()
             guard show == showID, !Task.isCancelled else { return }
             let came = Date()
             var photo: Loaded?

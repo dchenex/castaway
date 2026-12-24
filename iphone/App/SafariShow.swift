@@ -201,7 +201,10 @@ struct SafariSection: View {
             }
             if safari.isOn {
                 if refused { Text("iOS did not open Safari. Open Safari yourself and type photos.google.com.").foregroundStyle(.red) }
-                Button("Google shows no photos? Sign in first, then tap the button again") { open("accounts.google.com/ServiceLogin", "the sign-in") }.font(.footnote).multilineTextAlignment(.leading)
+                Button { open("accounts.google.com/ServiceLogin", "the sign-in") } label: {
+                    Text("Google shows no photos? Sign in first, then tap the button again").font(.footnote)
+                        .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
