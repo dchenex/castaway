@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds build/Castaway.apk with Google's Android tools. Needs ANDROID_HOME and Java 11 or newer.
+# Builds Castaway.apk with Google's Android tools (build tools 36 or newer). Needs ANDROID_HOME and Java 11
+# or newer. Commit the result: the Mac app's build copies it.
 set -euo pipefail
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:?Install the Android SDK and set ANDROID_HOME}
@@ -16,4 +17,5 @@ javac -nowarn --release 11 -classpath "$JAR" -d build/classes src/com/dchen/cast
 "$TOOLS/zipalign" -f 4 build/raw.apk build/Castaway.apk
 # Android only updates an app signed with the same key, so every build uses this one.
 "$TOOLS/apksigner" sign --ks signing.keystore --ks-pass pass:android build/Castaway.apk
-ls -lh build/Castaway.apk
+cp build/Castaway.apk Castaway.apk
+ls -lh Castaway.apk

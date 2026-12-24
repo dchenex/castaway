@@ -24,7 +24,7 @@ jobs:
           open "/tmp/try/Castaway.app"
           for i in $(seq 30); do curl -sf localhost:8080/4821 -o page.html && break; sleep 1; done
           grep -q "Press OK for full screen" page.html && echo "app serves the TV page"
-          curl -sf localhost:8080/app | cmp - projector/build/Castaway.apk; echo "app hands over the projector app"
+          curl -sf localhost:8080/app | cmp - projector/Castaway.apk; echo "app hands over the projector app"
           test "$(curl -s -o /dev/null -w '%{http_code}' 'localhost:8080/stream?code=0000')" = 403 && echo "wrong code refused"
           screencapture -x window.png && sips -Z 1100 -s format jpeg -s formatOptions 45 window.png --out small.jpg >/dev/null && echo "SHOT $(base64 -i small.jpg | tr -d '\n')" || true
       - uses: actions/upload-artifact@v4

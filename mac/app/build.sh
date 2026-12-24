@@ -21,8 +21,9 @@ cp icon.icns "$CORE/StreamCore/tv.html" "$APP/Contents/Resources/"; mkdir "$APP/
 cp -R ../extension/{manifest.json,background.js,read.js,watch.js,icons} "$APP/Contents/Resources/extension/"
 mkdir build/firefox; cp -R ../extension/{background.js,read.js,watch.js,icons} build/firefox/; cp ../extension/manifest-firefox.json build/firefox/manifest.json
 (cd build/firefox && zip -qrX "../photos.xpi" manifest.json background.js read.js watch.js icons); cp build/photos.xpi "$APP/Contents/Resources/"
-# The app for Android TVs and projectors, which they download from this one at /app.
-../../projector/build.sh; cp ../../projector/build/Castaway.apk "$APP/Contents/Resources/projector.apk"
+# The app for Android TVs and projectors, which they download from this one at /app. It is kept built
+# in the repository, so that building for the Mac needs no Android tools.
+cp ../../projector/Castaway.apk "$APP/Contents/Resources/projector.apk"
 # macOS ties the screen recording permission to this rule. The usual one for an app without a paid
 # certificate changes with every build, which would make macOS ask again after every update.
 codesign --force -s - -r='designated => identifier "com.example.wifiscreenshare"' "$APP"

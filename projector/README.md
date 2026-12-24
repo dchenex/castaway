@@ -20,6 +20,7 @@ code once. Press OK while a picture is showing to see its size and the output si
 
 ## Work on it
 
-`build.sh` needs only the Android SDK. Raise `VERSION` in it with every change. `Tests/emulator.sh` runs on
+`build.sh` needs only the Android SDK and writes `Castaway.apk`, which is kept in the repository because the Mac
+build copies it. After every change, raise `VERSION` in `build.sh`, run it and commit the APK. `Tests/emulator.sh` runs on
 GitHub against a simulated 4K Android TV. `signing.keystore` is deliberately in this private repository, so that every build
 can update the last one; replace it before publishing the code or the app anywhere.
