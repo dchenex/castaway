@@ -13,7 +13,7 @@ build() { xcodebuild -project ScreenToTV.xcodeproj -scheme "$NAME" -configuratio
   || { grep -E 'error:' build.log | sort -u || tail -40 build.log; echo "FAILED. Full log: $PWD/build.log"; exit 1; }; }
 if [ "${1:-}" = check ]; then
   build CODE_SIGNING_ALLOWED=NO; grep -E 'warning:' build.log | sort -u | head -30 || true
-  for f in manifest.json worker.js page.js background.js read.js watch.js player.js icons/48.png; do test -f "$APP/PlugIns/SafariLink.appex/$f" || { echo "FAILED: $f is not in the Safari extension."; exit 1; }; done
+  for f in manifest.json worker.js page.js status.html status.js background.js read.js watch.js player.js icons/48.png; do test -f "$APP/PlugIns/SafariLink.appex/$f" || { echo "FAILED: $f is not in the Safari extension."; exit 1; }; done
   if [ "$NAME" = Castaway ]; then
     test "$(ls "$APP/PlugIns")" = SafariLink.appex && test -z "$(plutil -extract AppGroup raw "$APP/Info.plist")" && test -f "$APP/tv.html" && test -f "$APP/Assets.car"
     echo "PASSED: it compiles, with only the Safari extension inside and no app group."; exit 0

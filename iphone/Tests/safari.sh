@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 T=$(mktemp -d); TEST=mac/app/Tests/addon-phone.tmp.js; trap 'rm -rf "$T" "$TEST"' EXIT
-mkdir "$T/x"; cp -R iphone/SafariLink/*.js* mac/extension/{background,read,watch,player}.js mac/extension/icons "$T/x/"
+mkdir "$T/x"; cp -R iphone/SafariLink/*.{js,json,html} mac/extension/{background,read,watch,player}.js mac/extension/icons "$T/x/"
+node iphone/Tests/panel.js "$T/x"
 if [ "${1:-}" = apple ]; then
   { cat <<'JS'
 chrome.runtime.sendNativeMessage = async (_, { path, seq, body }) => {

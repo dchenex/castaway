@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import SafariServices
 import SwiftUI
 import VideoToolbox
 
@@ -9,6 +10,8 @@ import VideoToolbox
 final class SafariShow: ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var isLinked = false
+    /// Whether the extension is switched on in Settings, or nil if iOS does not say.
+    @Published private(set) var isInstalled: Bool?
     let notes: TestNotes
     private let show: PhotoShow
     private var photos: PhotoFollower?
@@ -66,6 +69,31 @@ final class SafariShow: ObservableObject {
         photos.noted = { [weak self] in self?.notes.add($0) }
         show.onReport = { [weak self, weak photos] report in
             photos?.report(report)
+        }
+    }
+
+    // MARK: The extension
+
+    private static let link = (Bundle.main.bundleIdentifier ?? "") + ".SafariLink"
+
+    func checkExtension() {
+        guard #available(iOS 26.2, *) else { return }
+        SFSafariExtensionManager.getStateOfExtension(withIdentifier: Self.link) { [weak self] state, error in
+            let isOn = state?.isEnabled, problem = error?.localizedDescription
+            Task { @MainActor in
+                guard let self, self.isInstalled != isOn || self.extensionProblem != problem else { return }
+                self.isInstalled = isOn; self.extensionProblem = problem
+                self.notes.add("The Safari extension is \(isOn.map { $0 ? "on" : "off" } ?? "unknown: \(problem ?? "no answer")")")
+            }
+        }
+    }
+    private var extensionProblem: String?
+
+    /// Its own page in Settings, or, on older versions of iOS, nothing.
+    func openExtensionSettings() {
+        guard #available(iOS 26.2, *) else { return }
+        SFSafariSettings.openExtensionsSettings(forIdentifiers: [Self.link]) { [weak self] error in
+            if let error { self?.notes.add("Settings did not open: \(error.localizedDescription)") }
         }
     }
 
@@ -212,7 +240,7 @@ struct SafariSection: View {
             Text("Open a photo in Safari, and only that photo goes to your TV.")
             Toggle("Show photos I open in Safari", isOn: Binding(get: { safari.isOn }, set: { $0 ? safari.start() : safari.stop() }))
             if safari.isOn {
-                if !safari.isLinked { Text("Safari hasn't reached Castaway yet. Open a photo at photos.google.com in Safari, not in the Google Photos app.").foregroundStyle(.orange) }
+                if !safari.isLinked { setup }
                 if safari.isLinked { Label("Safari is connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                 Button { open("photos.google.com/", "the photos") } label: {
                     Text("Open Google Photos in Safari").font(.headline).foregroundStyle(.white)
@@ -223,9 +251,25 @@ struct SafariSection: View {
                 if refused { Text("iOS did not open Safari. Open Safari yourself and type photos.google.com.").foregroundStyle(.red) }
                 Button("Google shows no photos? Sign in first, then tap the button again") { open("accounts.google.com/ServiceLogin", "the sign-in") }.font(.footnote)
             }
-            Text("The first time: Settings > Apps > Safari > Extensions > Castaway. Turn it on and allow all its websites.").font(.footnote).foregroundStyle(.secondary)
             NotesView(notes: safari.notes)
         }
+    }
+
+    /// What to do until the extension has been heard from.
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if safari.isInstalled == false {
+                Text("Castaway is switched off in Safari").font(.headline)
+                Text("Turn on **Allow Extension**, and set **All Websites** to **Allow**.")
+            } else {
+                Text("Safari hasn't reached Castaway yet").font(.headline)
+                Text("1. In Settings > Apps > Safari > Extensions > Castaway, turn it on and set **All Websites** to **Allow**.")
+                Text("2. Open photos.google.com in Safari, not in the Google Photos app or a private tab, and reload the page once.")
+                Text("3. Still nothing? In Safari, tap the button at the left of the address bar, then **Castaway**. It says what is missing.")
+            }
+            if #available(iOS 26.2, *) { Button("Open Castaway's Safari settings") { safari.openExtensionSettings() }.buttonStyle(.bordered) }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

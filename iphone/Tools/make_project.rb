@@ -27,7 +27,7 @@ ext.add_system_framework(%w[ReplayKit VideoToolbox CoreMedia CoreVideo])
 safari = proj.new_target(:app_extension, 'SafariLink', :ios, '16.4', nil, :swift)
 group = proj.main_group.find_subpath('SafariLink', true); group.set_source_tree('<group>'); group.set_path('SafariLink')
 safari.source_build_phase.add_file_reference(group.new_file('SafariHandler.swift'))
-scripts = %w[manifest.json worker.js page.js].map { |f| group.new_file(f) } +
+scripts = %w[manifest.json worker.js page.js status.html status.js].map { |f| group.new_file(f) } +
   %w[background.js read.js watch.js player.js icons].map { |f| proj.main_group.new_file("../mac/extension/#{f}") }
 scripts.each { |f| safari.resources_build_phase.add_file_reference(f) }
 %w[PhotoFollower PhotoLink FilmPlayer].each do |f|

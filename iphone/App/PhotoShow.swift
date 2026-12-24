@@ -87,7 +87,7 @@ final class PhotoShow: ObservableObject {
         if let still = report["still"] { notes.add("\(tv): small copy up in \(Int(still)) ms, \(place)") }
         if let sharp = report["sharp"] {
             trouble = nil
-            notes.add("\(tv): sharp in \(Int(sharp)) ms, of which \(Int((video?.keyWait ?? 0) * 1000)) ms compressing, \(Int(report["behind"] ?? 0)) ms behind, \(place)")
+            notes.add("\(tv): sharp in \(Int(sharp)) ms, of which \(Int((video?.keyWait ?? 0) * 1000)) ms compressing, \(Int(report["behind"] ?? 0)) ms behind, \(Int(report["seeks"] ?? 0)) jumps so far, \(place)")
         }
         if let hidden = report["hidden"] {
             let behind = "Another page is in front on the TV. Close the TV's browser, then tap Open again."

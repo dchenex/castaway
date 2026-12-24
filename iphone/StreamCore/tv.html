@@ -151,7 +151,7 @@ p{max-width:75vw}
     if (!shownId || loading !== false) return;
     var at = ends[shownId], b = video.buffered, end = b.length ? b.end(b.length - 1) : 0, now = Date.now();
     if (at !== undefined && isFinite(at) && video.readyState >= 2 && video.currentTime > at + 0.15) {
-      report('id=' + shownId + '&sharp=' + (now - came) + '&behind=' + Math.round((end - video.currentTime) * 1000));
+      report('id=' + shownId + '&sharp=' + (now - came) + '&behind=' + Math.round((end - video.currentTime) * 1000) + '&seeks=' + stats.seeks);
       uncover();
     } else if (at !== undefined && end > at + 0.1 && end - video.currentTime > 0.7 && now - lastSkip > 1500) {
       lastSkip = now; jump(Math.max(at, end - 0.3)); // nobody sees the jump

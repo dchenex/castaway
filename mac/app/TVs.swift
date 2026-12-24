@@ -15,6 +15,8 @@ final class TVs: ObservableObject {
     @Published private(set) var notes: [String: String] = [:]
     @Published private(set) var busy: Set<String> = []
     @Published private(set) var isBlocked = false // macOS asks before an app may look around the network
+    /// Whether to close the TV's browser before opening the page. An older Castaway page may be in front, with the new one behind it.
+    var closesBrowserFirst = false
     /// Called with why a TV would not close its browser before opening the page, or nil if it did.
     var closed: (String?) -> Void = { _ in }
     private let store: UserDefaults
@@ -69,7 +71,7 @@ final class TVs: ObservableObject {
         notes[tv.id] = "Connecting…"
         Task {
             do {
-                try await LGTV(host: tv.host, key: tv.key).open(path: path) { event in
+                try await LGTV(host: tv.host, key: tv.key).open(path: path, closingFirst: closesBrowserFirst) { event in
                     Task { @MainActor in
                         switch event {
                         case .asking: self.notes[tv.id] = "Choose Allow or Accept on the TV. You only do this once."
@@ -97,7 +99,7 @@ final class LGTV {
 
     init(host: String, key: String?) { self.host = host; self.key = key }
 
-    func open(path: String, event: @escaping (Event) -> Void) async throws {
+    func open(path: String, closingFirst: Bool = false, event: @escaping (Event) -> Void) async throws {
         defer { link?.cancel() }
         do { try await connect(secure: true) } catch { try await connect(secure: false) } // older TVs have only the second
         guard let mine = myAddress else { throw Trouble(text: "Could not tell this device's address on that network.") }
@@ -119,9 +121,10 @@ final class LGTV {
             }
             if payload?["pairingType"] != nil { asked = true; event(.asking) }
         }
-        // An older Castaway page may be in front, and a TV may open the new one behind it. Some TVs do not allow this; then the browser stays open.
-        try await send(["type": "request", "id": "close", "uri": "ssap://system.launcher/close", "payload": ["id": "com.webos.app.browser"]])
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        if closingFirst { // some TVs do not allow this; then the browser stays open
+            try await send(["type": "request", "id": "close", "uri": "ssap://system.launcher/close", "payload": ["id": "com.webos.app.browser"]])
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
         let page = "http://\(mine)\(path)"
         // Two ways to say the same thing, in case a TV does not take the first.
         let ways: [(String, [String: Any])] = [("system.launcher/open", ["target": page]),

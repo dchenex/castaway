@@ -50,6 +50,13 @@ async function fromGoogle(url, options) {
 globalThis.fetch = (url, options) => String(url).startsWith(MAC) ? toCastaway(String(url).slice(MAC.length), options)
   : /^https:\/\/[^/]+\.(googleusercontent\.com|usercontent\.google\.com|googlevideo\.com)\//.test(url) ? fromGoogle(url, options) : web(url, options);
 
+// For the panel in Safari.
+ext.runtime.onConnect.addListener((panel) => {
+  report('The panel in Safari was opened', true);
+  toCastaway('/beat', { method: 'POST', headers: { 'X-Seq': '0' } }).then((r) => r.text())
+    .then((text) => panel.postMessage({ text }), (e) => panel.postMessage({ error: e.message }));
+});
+
 ext.runtime.onMessage.addListener((message, sender) => {
   if (sender.tab) page = sender.tab.id;
   if (message.type !== 'phone-page') return;

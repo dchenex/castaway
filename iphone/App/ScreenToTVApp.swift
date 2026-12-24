@@ -50,10 +50,10 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show, tvs: tvs) }
         .onAppear { if ProcessInfo.processInfo.environment["CASTAWAY_SAFARI"] != nil { safari.start() } }
-        .onAppear { tvs.closed = { show.notes.add("LG: closing its browser first: \($0 ?? "done")") } }
+        .onAppear { tvs.closesBrowserFirst = true; tvs.closed = { show.notes.add("LG: closing its browser first: \($0 ?? "done")") } }
         .onAppear { Handover.listen { DispatchQueue.main.async { show.sleep(); refresh() } } }
         .onChange(of: phase) { now in
-            if now == .active { refresh(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
+            if now == .active { refresh(); safari.checkExtension(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
             else if now == .background { if !safari.isOn { show.sleep() }; tvs.stop() }
         }
         .onChange(of: picked) { items in
