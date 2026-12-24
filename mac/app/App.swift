@@ -24,6 +24,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("1. Open the page on your TV").font(.headline)
                 TVList(tvs: sharer.tvs, send: sharer.send)
+                if let address = sharer.addresses.first { ProjectorHelp(address: address) }
                 Text("On any other TV, open this in its web browser. It stays the same, so you can bookmark it.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if sharer.addresses.isEmpty {
@@ -64,6 +65,25 @@ struct ContentView: View {
             UpdateView()
         }
         .padding(24).frame(width: 460, alignment: .leading)
+    }
+}
+
+/// Projectors and sticks with Google TV have no web browser, so they get their own app from this one.
+struct ProjectorHelp: View {
+    let address: String // http://192.168.1.20:8080/4821
+    private var code: String { String(address.suffix(4)) }
+
+    var body: some View {
+        DisclosureGroup("Projector, Chromecast or Google TV") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The first time, on the projector:").foregroundStyle(.secondary)
+                Text("1. Install Downloader from the Play Store and open it.")
+                Text("2. Type this address and install what it finds:")
+                Text(verbatim: address.dropLast(4) + "app").font(.body.bold().monospaced()).textSelection(.enabled).padding(.leading, 16)
+                Text("After that, open Castaway on the projector. It finds this Mac by itself and asks once for the code \(code).")
+            }
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+        }
     }
 }
 

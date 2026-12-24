@@ -1,0 +1,57 @@
+name: Build projector app
+on:
+  push:
+    paths: ['projector/**', 'iphone/StreamCore/**', '.github/workflows/projector.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: projector/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: projector-app, path: projector/build/Castaway.apk }
+      - name: Prepare a stand-in for the Mac
+        timeout-minutes: 4
+        run: |
+          python3 -c 'import PIL' 2>/dev/null || pip install --break-system-packages -q pillow
+          cd projector
+          swiftc -O -parse-as-library -swift-version 5 ../iphone/StreamCore/*.swift Tests/feed.swift -o build/feed
+      - name: Make room for a fast emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo rm -rf /usr/share/dotnet /opt/ghc "$ANDROID_HOME/ndk" # room for the emulator's disk
+          df -h / | tail -1
+      - name: Start a 4K Android TV
+        timeout-minutes: 12
+        run: |
+          IMAGE='system-images;android-34;android-tv;x86'
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          echo "$PATH" | tr ':' '\n' | head -3 >> "$GITHUB_PATH"
+          yes | sdkmanager --install emulator platform-tools "$IMAGE" >/dev/null
+          mkdir -p $ANDROID_AVD_HOME
+          echo no | avdmanager create avd -n tv -k "$IMAGE" -d tv_4k
+          printf 'hw.lcd.width=3840\nhw.lcd.height=2160\nhw.lcd.density=640\nhw.ramSize=4096\nhw.keyboard=yes\ndisk.dataPartition.size=2G\n' >> $ANDROID_AVD_HOME/tv.avd/config.ini
+          adb start-server # makes the key that the emulator is told to trust
+          nohup emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          adb shell wm size; adb shell settings put secure user_setup_complete 1; adb shell settings put secure tv_user_setup_complete 1
+      - name: Use the app like a person would
+        run: |
+          cd projector
+          build/feed ../iphone/StreamCore/tv.html Tests/photo.h264 build/Castaway.apk Tests/video.h264 > build/feed.log & echo $! > build/feed.pid
+          sleep 2; Tests/emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: projector/build/shots, if-no-files-found: ignore }
+      - name: Show the screens in the log
+        if: always()
+        run: |
+          tail -5 emulator.log
+          for f in projector/build/shots/*.png; do
+            python3 -c "import sys;from PIL import Image;im=Image.open(sys.argv[1]).convert('RGB');im.thumbnail((960,540));im.save('s.jpg',quality=50)" "$f" && echo "SHOT $(basename "$f") $(base64 -w0 s.jpg)" || true
+          done
