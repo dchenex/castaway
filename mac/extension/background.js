@@ -96,9 +96,10 @@ async function strip({ row, at, marked, seq }, tab) {
     });
     await pass(canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), seq, step, '&row');
   };
-  const slow = await Promise.race([all.then(() => false), pause(250).then(() => true)]);
-  if (slow) { await draw(1); await Promise.race([all, pause(5000)]); }
-  await draw(2);
+  const slow = await Promise.race([all.then(() => false), pause(globalThis.isPhone ? 60 : 250).then(() => true)]);
+  if (!slow) return draw(2);
+  await draw(1); // with what is there, so that the row keeps up with the scrolling. The rest follows, unless it has moved on by then
+  Promise.race([all, pause(5000)]).then(() => draw(2)).catch(() => {});
 }
 
 async function handle(message, tab) {

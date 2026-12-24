@@ -78,13 +78,11 @@
   // While browsing the grid, the TV has a row of small photos along its bottom: those around the mouse, or in the middle.
   let mouse = null, stripKey = '', stripSeq = 0, stripAt = 0, drawing = false;
   document.addEventListener('mousemove', (e) => { mouse = [e.clientX, e.clientY]; }, { passive: true });
-  // On a phone, measuring and loading the photos that fly past would make scrolling stutter, so the TV waits until the finger rests.
+  // A finger scrolls faster than a mouse, so there the TV gets a shorter row, more often.
   const isTouched = matchMedia('(pointer: coarse)').matches;
-  let scrolled = 0;
-  if (isTouched) for (const kind of ['scroll', 'touchmove']) document.addEventListener(kind, () => { scrolled = Date.now(); }, { passive: true, capture: true });
   function strip() {
     if (photoIsOpen()) { stripKey = ''; stripSeq = 0; return; } // the photo takes its place
-    if (document.visibilityState === 'visible' && (drawing || Date.now() - stripAt < 250 || Date.now() - scrolled < 250)) return;
+    if (document.visibilityState === 'visible' && (drawing || Date.now() - stripAt < (isTouched ? 90 : 250))) return;
     stripAt = Date.now();
     const tiles = new Map();
     if (document.visibilityState === 'visible') for (const a of document.querySelectorAll('a[href*="/photo/"]')) {

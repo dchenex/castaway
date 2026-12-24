@@ -47,7 +47,7 @@ struct ContentView: View {
         .onAppear { if Shared.followsSafari { safari.start() } }
         .onAppear { tvs.closesBrowserFirst = true; tvs.closed = { show.notes.add("LG: closing its browser first: \($0 ?? "done")") } }
         .onChange(of: phase) { now in
-            if now == .active { show.wake(); safari.checkExtension(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
+            if now == .active { show.resume(); safari.checkExtension(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
             else if now == .background { if !safari.isOn { show.sleep() }; tvs.stop() }
         }
         .onChange(of: picked) { items in

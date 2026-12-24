@@ -49,15 +49,22 @@ final class SafariShow: ObservableObject {
 
     /// The same as the Mac app does with a photo from its browser.
     private func connect(_ photos: PhotoFollower) {
+        photos.rests = 6
         photos.show = { [weak self, weak photos] picture, orientation, isNew in
             let time = CMClockGetTime(CMClockGetHostTimeClock())
-            self?.show.video?.capture(picture, orientation: orientation, time: time, now: photos?.isFilm == false, whole: isNew)
+            guard let self, !self.show.isInFront else { return time.seconds }
+            self.show.video?.capture(picture, orientation: orientation, time: time, now: photos?.isFilm == false, whole: isNew)
             return time.seconds
         }
-        photos.still = { [weak self] id, copy, time in
-            guard let show = self?.show, let server = show.server, let video = show.video else { return }
-            server.sendStill(copy, id: id, time: time.flatMap(video.streamTime) ?? .infinity)
+        photos.still = { [weak self] id, copy in
+            guard let show = self?.show, !show.isInFront else { return }
+            show.server?.sendStill(copy, id: id)
         }
+        photos.uncover = { [weak self] time in
+            guard let show = self?.show, !show.isInFront else { return }
+            show.server?.showVideo(from: show.video?.streamTime(time) ?? .infinity)
+        }
+        photos.drawsLarge = { [weak self] in self?.show.server?.drawsLarge == true }
         photos.prepare = { [weak self] film in
             self?.show.video?.setQuality(film ? .smooth : .sharp)
             self?.notes.add(film ? "A video plays" : "The video ended")

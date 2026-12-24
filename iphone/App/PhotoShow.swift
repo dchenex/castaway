@@ -6,11 +6,12 @@ import SwiftUI
 @MainActor
 final class PhotoShow: ObservableObject {
     typealias Source = PhotosPickerItem
-    struct Loaded: Sendable { let picture: Picture, width: Int, height: Int }
+    struct Loaded: Sendable { let picture: Picture, small: Data, full: Data, width: Int, height: Int, took: String }
 
     @Published private(set) var isOn = false
     @Published private(set) var count = 0
-    @Published var index = 0 { didSet { if index != oldValue { part = nil; whole = nil; showCurrent() } } }
+    @Published var index = 0 { didSet { if index != oldValue { pass(index) } } }
+    private var at = 0, step = 1 // the photo on the TV, which changes halfway through a swipe, and in which direction they go
     @Published private(set) var loaded: [Int: Loaded] = [:]
     @Published private(set) var failed: Set<Int> = []
     @Published private(set) var problem: String?
@@ -22,9 +23,9 @@ final class PhotoShow: ObservableObject {
     private(set) var server: StreamServer?, video: VideoPipeline?
     var onReport: ([String: Double]) -> Void = { _ in } // what a TV says
     let notes = TestNotes()
-    /// Why the TV shows no video, or only a less sharp copy, if that is so.
+    /// Why the TV shows nothing, or no videos, if that is so.
     @Published private(set) var trouble: String?
-    private var noted = ""
+    private var noted = "", wasLarge = false
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
     func start(_ new: [Source]) {
@@ -46,8 +47,21 @@ final class PhotoShow: ObservableObject {
     private func reset() {
         showID += 1
         loading.values.forEach { $0.cancel() }
-        loading = [:]; loaded = [:]; failed = []; sources = []; part = nil; whole = nil; count = 0; index = 0
+        loading = [:]; loaded = [:]; failed = []; sources = []; part = nil; whole = nil; count = 0; index = 0; at = 0; step = 1
     }
+
+    /// Photo `i` now covers most of the phone's screen.
+    func pass(_ i: Int) {
+        guard isOn, i != at, i >= 0, i < count else { return }
+        step = i < at ? -1 : 1; at = i; part = nil; whole = nil
+        before = changed; changed = Date()
+        showCurrent()
+    }
+
+    /// Whether these photos are what the phone shows, so that Safari's stay off the TV.
+    var isInFront: Bool { isOn && UIApplication.shared.applicationState == .active }
+    /// Back from Safari, whose photo may be on the TV.
+    func resume() { wake(); if isOn { showCurrent() } }
 
     // MARK: Serving
 
@@ -56,6 +70,7 @@ final class PhotoShow: ObservableObject {
         if let server {
             if viewers != server.viewerCount { viewers = server.viewerCount }
             watch()
+            if wasLarge != server.drawsLarge { wasLarge = server.drawsLarge; if wasLarge, isOn { draw() } } // a TV that draws in 4K joined
             return
         }
         do {
@@ -81,10 +96,10 @@ final class PhotoShow: ObservableObject {
     private func heard(_ report: [String: Double]) {
         onReport(report)
         let tv = report["lg"] == nil ? "Browser" : "LG", place = SafariShow.state
-        if let still = report["still"] { notes.add("\(tv): small copy up in \(Int(still)) ms, \(place)") }
-        if let sharp = report["sharp"] {
-            trouble = nil
-            notes.add("\(tv): sharp in \(Int(sharp)) ms, of which \(Int((video?.keyWait ?? 0) * 1000)) ms compressing, \(Int(report["behind"] ?? 0)) ms behind, \(Int(report["seeks"] ?? 0)) jumps so far, \(place)")
+        if let still = report["still"] {
+            if trouble?.hasPrefix("The TV") == true { trouble = nil } // photos need no video
+            let swipe = report["id"].flatMap { UInt32(exactly: $0) }.flatMap { sent.removeValue(forKey: $0) }
+            notes.add("\(tv): photo up in \(Int(still)) ms\(swipe.map { ", \(Self.ms($0, Date())) ms after the swipe" } ?? ""), \(place)")
         }
         if let hidden = report["hidden"] {
             let behind = "Another page is in front on the TV. Close the TV's browser, then tap Open again."
@@ -118,37 +133,52 @@ final class PhotoShow: ObservableObject {
 
     private func showCurrent() {
         guard isOn, count > 0 else { return }
-        // Keep the photos on either side ready, and let go of the rest.
-        let near = [index, index + 1, index - 1].filter { $0 >= 0 && $0 < count }
+        // Keep the photos on either side ready, more of them in the direction of the swipes, and let go of the rest.
+        let near = [0, 1, 2, -1, 3, 4, -2].map { at + $0 * step }.filter { $0 >= 0 && $0 < count }
         for (i, task) in loading where !near.contains(i) { task.cancel(); loading[i] = nil }
         for i in loaded.keys where !near.contains(i) { loaded[i] = nil }
         near.forEach(load)
-        if loaded[index] != nil { draw() }
+        if loaded[at] != nil { draw() }
     }
 
     private nonisolated static func open(_ source: Source) async -> CGImageSource? {
         (try? await source.loadTransferable(type: Data.self)).flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
     }
 
+    /// The photo for the phone's screen, and as files for the TV.
+    fileprivate nonisolated static func make(_ data: Data) -> Loaded? {
+        let from = Date()
+        guard let image = CGImageSourceCreateWithData(data as CFData, nil), let picture = PhotoRenderer.load(image) else { return nil }
+        let opened = Date()
+        guard let small = PhotoRenderer.still(picture, small: true), let full = PhotoRenderer.still(picture) else { return nil }
+        let facts = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any]
+        return Loaded(picture: picture, small: small, full: full, width: facts?[kCGImagePropertyPixelWidth] as? Int ?? 0, height: facts?[kCGImagePropertyPixelHeight] as? Int ?? 0,
+                      took: "opened in \(Self.ms(from, opened)) ms, made ready for the TV in \(Self.ms(opened, Date())) ms, \(full.count / 1000) kB and \(small.count / 1000) kB")
+    }
+    private nonisolated static func ms(_ from: Date, _ to: Date) -> Int { Int(to.timeIntervalSince(from) * 1000) }
+
     private func load(_ i: Int) {
         guard loaded[i] == nil, loading[i] == nil, !failed.contains(i) else { return }
-        let source = sources[i], show = showID
+        let source = sources[i], show = showID, from = Date()
         loading[i] = Task {
-            let photo = await Task.detached(priority: .userInitiated) { () -> Loaded? in
-                guard let image = await Self.open(source), let picture = PhotoRenderer.load(image) else { return nil }
-                let facts = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any]
-                return Loaded(picture: picture, width: facts?[kCGImagePropertyPixelWidth] as? Int ?? 0, height: facts?[kCGImagePropertyPixelHeight] as? Int ?? 0)
-            }.value
+            let data = try? await source.loadTransferable(type: Data.self)
+            guard show == showID, !Task.isCancelled else { return }
+            let came = Date()
+            var photo: Loaded?
+            if let data { photo = i == at ? await Task.detached(priority: .userInitiated) { Self.make(data) }.value : await Preparer.shared.make(data) }
             guard show == showID, !Task.isCancelled else { return }
             loading[i] = nil
-            if let photo { loaded[i] = photo } else { failed.insert(i) }
-            if i == index { draw() }
+            if let photo {
+                loaded[i] = photo
+                notes.add("Photo \(i + 1): came in \(Self.ms(from, came)) ms (\((data?.count ?? 0) / 1000) kB), \(photo.took), after \(Self.ms(from, Date())) ms\(i == at ? ", while you waited" : "")")
+            } else { failed.insert(i) }
+            if i == at { draw() }
         }
     }
 
     /// Follows the fingers: `new` is the part of photo `i` on the phone's screen, in shares from its top left, or nil for all of it.
     func zoom(_ i: Int, to new: CGRect?) {
-        guard isOn, i == index, new != part else { return }
+        guard isOn, i == at, new != part else { return }
         part = new
         draw()
         guard new != nil, whole == nil, !isLoadingWhole, sources.indices.contains(i) else { return }
@@ -163,7 +193,7 @@ final class PhotoShow: ObservableObject {
                     kCGImageSourceThumbnailMaxPixelSize: 8000] as [CFString: Any] as CFDictionary).map(Picture.init)
             }.value
             isLoadingWhole = false
-            guard show == showID, i == index, part != nil, let photo else { return }
+            guard show == showID, i == at, part != nil, let photo else { return }
             whole = photo
             draw()
         }
@@ -171,41 +201,67 @@ final class PhotoShow: ObservableObject {
 
     // MARK: Drawing
 
-    private var isDrawing = false, isStale = false, pictures: UInt32 = 0
+    private static let firstID: UInt32 = 1_000_000 // PhotoFollower counts its pictures from 1
+    private var isDrawing = false, isStale = false, pictures = PhotoShow.firstID, isSmall = false
+    private var sent: [UInt32: Date] = [:], changed = Date.distantPast, before = Date.distantPast // when the photo changed, now and the time before
 
-    /// Draws the latest state for the TV. Changes that arrive during a drawing are drawn together after it.
+    private func send(_ copy: Data, again: Bool = false) {
+        if !again { pictures += 1; if sent.count > 30 { sent = [:] }; sent[pictures] = changed }
+        server?.sendStill(copy, id: pictures)
+    }
+
+    /// Sends the latest state to the TV. A whole photo is ready by then and goes at once, whatever is still being drawn.
     private func draw() {
+        if isOn, part == nil, let photo = loaded[at] {
+            isSmall = changed.timeIntervalSince(before) < 0.4 // they fly past: a small one keeps up
+            send(isSmall ? photo.small : photo.full)
+        }
         isStale = true
         guard !isDrawing else { return }
         isDrawing = true
         Task {
-            while isStale {
-                isStale = false
-                await drawOnce(quickly: part != nil, isNew: true)
-                if part != nil, !isStale { // once it rests, draw it properly
-                    try? await Task.sleep(nanoseconds: 120_000_000)
-                    if !isStale { await drawOnce(quickly: false, isNew: false) }
-                }
-            }
+            while isStale { isStale = false; await drawOnce() }
             isDrawing = false
         }
     }
 
-    private func drawOnce(quickly: Bool, isNew: Bool) async {
-        let picture = part == nil ? loaded[index]?.picture : whole ?? loaded[index]?.picture, part = part
-        guard let server, let video, picture != nil || !isOn else { return } // still loading: keep the last one up
-        pictures += 1
-        let id = pictures
-        // The TV shows a small copy at once, until the sharp video has caught up.
-        if isNew, let copy = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.still(picture, part: part) }).value {
-            server.sendStill(copy, id: id, time: .infinity)
-            if isStale { return }
-        }
-        guard let frame = await Task.detached(priority: .userInitiated, operation: { PhotoRenderer.compose(picture, part: part, quickly: quickly) }).value else { return }
-        let time = CMClockGetTime(CMClockGetHostTimeClock())
-        video.capture(frame.buffer, orientation: .up, time: time, now: true, whole: isNew && part == nil)
-        if isNew { server.sendStill(Data(), id: id, time: video.streamTime(time.seconds) ?? .infinity) }
+    /// Whether nothing changes for a while.
+    private func rests(_ steps: Int) async -> Bool {
+        for _ in 0..<steps { try? await Task.sleep(nanoseconds: 30_000_000); if isStale { return false } }
+        return true
     }
+
+    private func drawOnce() async {
+        let i = at, wasOn = isOn, part = part, photo = loaded[i], picture = part == nil ? photo?.picture : whole ?? photo?.picture
+        guard server != nil, let video, picture != nil || !isOn else { return } // still loading: keep the last one up
+        func make(large: Bool = false, quickly: Bool = false) async -> Data? {
+            await Task.detached(priority: .userInitiated) { PhotoRenderer.still(picture, part: part, large: large, quickly: quickly) }.value
+        }
+        if part != nil || !isOn {
+            guard let copy = await make(quickly: part != nil), i == at, wasOn == isOn, (part == nil) == (self.part == nil) else { return }
+            send(copy)
+            if part != nil { // once it rests, draw it properly
+                guard await rests(4), let copy = await make(), !isStale else { return }
+                send(copy, again: true)
+            }
+        } else if isSmall, let photo {
+            guard await rests(5) else { return }
+            send(photo.full, again: true)
+        }
+        if server?.drawsLarge == true, isOn {
+            guard await rests(3), let copy = await make(large: true), !isStale else { return }
+            send(copy, again: true)
+        }
+        // The video below the picture, for the projector app.
+        guard await rests(10), let frame = await Task.detached(priority: .utility, operation: { PhotoRenderer.compose(picture, part: part) }).value, !isStale else { return }
+        video.capture(frame.buffer, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()), now: true, whole: part == nil)
+    }
+}
+
+/// Makes the photos around the current one ready, one after the other, so that they don't fill the memory or slow the current one down.
+private actor Preparer {
+    static let shared = Preparer()
+    func make(_ data: Data) -> PhotoShow.Loaded? { Task.isCancelled ? nil : PhotoShow.make(data) }
 }
 
 /// Full-screen photos. Swiping and zooming here changes the TV.
@@ -226,7 +282,12 @@ struct PhotoViewer: View {
                         }
                         else if show.failed.contains(i) { Text("This photo could not be opened.").foregroundStyle(.white) }
                         else { ProgressView().tint(.white) }
-                    }.ignoresSafeArea().tag(i)
+                    }
+                    .background(GeometryReader { page in // the TV follows as soon as a photo covers more than half of the screen
+                        let middle = page.frame(in: .global).midX
+                        Color.clear.onChange(of: middle > 0 && middle < page.size.width) { if $0 { show.pass(i) } }
+                    })
+                    .ignoresSafeArea().tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea()

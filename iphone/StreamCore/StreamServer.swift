@@ -21,18 +21,21 @@ final class StreamServer {
 
     private final class Viewer {
         let ready = NSCondition()
-        var queue: [Data] = [], backlog = 0, needsKey = true, closed = false, maxHeight = 1080
+        var queue: [Data] = [], backlog = 0, needsKey = true, closed = false, maxHeight = 1080, width = 1920
     }
 
     private let page: Data, code: String, maxBacklog: Int
     private let lock = NSLock()
     private var viewers: [ObjectIdentifier: Viewer] = [:]
     private var setup: [Data] = []
+    private var kept: Data?, keptID: UInt32 = 0 // the picture that covers the video, for TVs that join later
     private var connections = 0, wrongCodes = 0, lockedUntil = Date.distantPast
     private var listener: Int32 = -1
 
     /// The Android TV app, for installing from this server. Set it before `start`.
     var tvApp: Data?
+    /// A page that shows whether a TV treats video differently from pictures. Set it before starting.
+    var colourCheck: Data?
 
     /// Called with what a TV reports about itself: how many milliseconds something took it.
     var onReport: ([String: Double]) -> Void = { _ in }
@@ -47,6 +50,9 @@ final class StreamServer {
 
     /// The tallest picture that every connected TV says it can play.
     var viewerMaxHeight: Int { lock.lock(); defer { lock.unlock() }; return viewers.values.map(\.maxHeight).min() ?? 1080 }
+
+    /// Whether a TV draws pages with more dots than 1920 across, so that a larger picture shows more.
+    var drawsLarge: Bool { lock.lock(); defer { lock.unlock() }; return viewers.values.contains { $0.width > 1920 } }
 
     var viewerCount: Int { lock.lock(); defer { lock.unlock() }; return viewers.count }
 
@@ -104,7 +110,7 @@ final class StreamServer {
         for v in all {
             v.ready.lock()
             if v.backlog > maxBacklog { // Wi-Fi cannot keep up: skip ahead instead of falling behind
-                v.queue.removeAll(); v.backlog = 0; v.needsKey = true; askForKey = !isKey
+                v.queue.removeAll { $0.first != Packet.still.rawValue }; v.backlog = 0; v.needsKey = true; askForKey = !isKey
             }
             if isKey { v.needsKey = false; v.queue += setup }
             if !v.needsKey { v.queue.append(packet); v.backlog += packet.count; v.ready.signal() }
@@ -123,16 +129,26 @@ final class StreamServer {
         }
     }
 
-    /// A small copy of a new picture, shown over the video until the video has caught up with it. It overtakes whatever
-    /// is still waiting to be sent. Without an image, tells at what stream time the video shows picture `id`.
-    func sendStill(_ image: Data, id: UInt32, time: Double) {
-        let packet = Self.pack(.still, u32(id) + u64(time.bitPattern) + image)
-        lock.lock(); let all = Array(viewers.values); lock.unlock()
+    /// Covers the video with a picture (a JPEG file) that stays until `showVideo`. TVs show pictures truer than video, which they
+    /// process. It overtakes whatever is waiting to be sent, and a better copy may follow under the same `id`.
+    func sendStill(_ image: Data, id: UInt32) {
+        let packet = Self.pack(.still, u32(id) + u64(Double.infinity.bitPattern) + image)
+        lock.lock(); kept = packet; keptID = id; let all = Array(viewers.values); lock.unlock()
         for v in all {
             v.ready.lock()
-            v.queue.insert(packet, at: image.isEmpty ? v.queue.count : 0); v.backlog += packet.count; v.ready.signal()
+            v.queue.removeAll { $0.first == Packet.still.rawValue } // only the latest counts
+            v.queue.insert(packet, at: 0); v.ready.signal()
             v.ready.unlock()
         }
+    }
+
+    /// Takes the picture away once the video has reached this stream time.
+    func showVideo(from time: Double) {
+        lock.lock()
+        let packet = Self.pack(.still, u32(keptID) + u64(time.bitPattern)), all = kept == nil ? [] : Array(viewers.values)
+        kept = nil
+        lock.unlock()
+        for v in all { v.ready.lock(); v.queue.append(packet); v.ready.signal(); v.ready.unlock() }
     }
 
     private static func pack(_ type: Packet, _ body: Data) -> Data { Data([type.rawValue]) + u32(UInt32(body.count)) + body }
@@ -181,6 +197,7 @@ final class StreamServer {
             return reply(fd, "204 No Content")
         }
         if path == "/" || path.dropFirst().allSatisfy(\.isNumber) { return reply(fd, "200 OK", page) }
+        if path == "/check", let colourCheck { return reply(fd, "200 OK", colourCheck) }
         if path == "/app", let tvApp {
             return reply(fd, "200 OK", tvApp, type: "application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename=\"Castaway.apk\"")
         }
@@ -199,7 +216,9 @@ final class StreamServer {
     private func stream(_ fd: Int32, _ fields: [String]) {
         let viewer = Viewer(), key = ObjectIdentifier(viewer)
         if fields.contains("max=2160") { viewer.maxHeight = 2160 }
+        if let width = fields.first(where: { $0.hasPrefix("px=") }).flatMap({ Int($0.dropFirst(3)) }) { viewer.width = width }
         lock.lock()
+        if let kept { viewer.queue = [kept] }
         var refusal = refusal(fields)
         if refusal == nil { if viewers.count >= Self.maxViewers { refusal = "503 Service Unavailable" } else { viewers[key] = viewer } }
         lock.unlock()

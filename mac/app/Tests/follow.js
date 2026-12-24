@@ -101,7 +101,7 @@ async function startZen(at) {
 
 (async () => {
   await new Promise((r) => google.listen(0, '127.0.0.1', r));
-  const plain = await chromium.launch(), tv = await plain.newPage();
+  const plain = await chromium.launch(), tv = await plain.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 }); // draws pages in 4K
   const colours = { A: '#c00000', B: '#00a000', C: '#0000c0' };
   for (const [n, colour] of Object.entries(colours)) for (const [w, h, tag] of [[3840, 2160, ''], [1200, 675, 'small'], ...(n === 'C' ? [[7680, 4320, 'whole']] : [])]) {
     pictures[n + tag] = Buffer.from(await tv.evaluate(([w, h, colour]) => { // one-pixel lines in the middle show which copy arrived
@@ -117,7 +117,7 @@ async function startZen(at) {
     await tv.goto(`http://127.0.0.1:8080/${code}`); await tv.click('#begin');
     await tv.waitForFunction(() => document.getElementById('panel').className === 'off', null, { timeout: 20000 });
     const seen = () => tv.evaluate(() => {
-      const v = document.getElementById('video'), c = document.createElement('canvas'); c.width = 40; c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
+      const s = document.getElementById('still'), v = s.style.display === 'block' ? s : document.getElementById('video'), c = document.createElement('canvas'); c.width = 40; c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
       g.drawImage(v, 400, 400, 1, 1, 0, 0, 1, 1); const p = [...g.getImageData(0, 0, 1, 1).data];
       g.drawImage(v, 30, 30, 1, 1, 0, 0, 1, 1); const corner = g.getImageData(0, 0, 1, 1).data[1] > 200;
       g.drawImage(v, 1900, 1080, 40, 1, 0, 0, 40, 1); const d = g.getImageData(0, 0, 40, 1).data; let lines = 0;
@@ -138,7 +138,8 @@ async function startZen(at) {
     await session.open('https://photos.google.com/');
     const page = { evaluate: session.run, waitForTimeout: (ms) => tv.waitForTimeout(ms), close: session.closeTab };
     await page.waitForTimeout(2500); assert.equal(await seen(), 'black', 'the photo grid must not be sent');
-    await page.evaluate(() => go('A')); await expect('A sharp', 'open a photo');
+    const isPicture = () => tv.evaluate(() => document.getElementById('still').style.display === 'block');
+    await page.evaluate(() => go('A')); await expect('A sharp', 'open a photo'); assert(await isPicture());
     for (let i = 0; !asked.includes('B3840'); i++) { assert(i < 50, 'the next photo must be loaded ahead'); await page.waitForTimeout(100); }
     await page.waitForTimeout(500);
     await page.evaluate(() => go('B')); await expect('B sharp', 'next photo, loaded ahead');
@@ -149,14 +150,14 @@ async function startZen(at) {
     await page.evaluate(() => zoom()); await expect('C sharp', 'zoom out');
     await tv.evaluate(() => { const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (t) { for (const x of this.buffer.getChannelData(0)) window.loudest = Math.max(window.loudest || 0, Math.abs(x)); return start.call(this, t); }; });
     await page.evaluate(() => film()); await expect('A', 'open a video');
-    await page.evaluate(() => { document.querySelector('video').currentTime = 5; }); await expect('B', 'skip ahead in it');
+    await page.evaluate(() => { document.querySelector('video').currentTime = 5; }); await expect('B', 'skip ahead in it'); assert(!await isPicture(), 'videos play as video');
     await page.waitForTimeout(1000); const loud = await tv.evaluate(() => window.loudest); console.log('sound, loudest', loud); assert(loud > 0.2, 'the video must be heard');
     if (session.muted) assert.equal(await session.muted(), true, 'no echo from the Mac');
     await expect('C', 'it plays on'); await page.evaluate(() => { const f = document.querySelector('video'); f.pause(); f.currentTime = 1; }); await expect('A', 'paused, and moved back');
     await page.evaluate(() => go('B')); await expect('B sharp', 'a photo after the video');
     if (session.muted) assert.equal(await session.muted(), false, 'the Mac has its sound back');
     await page.evaluate(() => { go('C'); setTimeout(() => go('A'), 350); setTimeout(() => go('B'), 700); }); await page.waitForTimeout(1500); await expect('B sharp', 'flip quickly, end on B');
-    await page.waitForTimeout(9000); assert.equal(await seen(), 'B sharp', 'a photo must stay while it is open');
+    await page.waitForTimeout(9000); assert.equal(await seen(), 'B sharp', 'a photo must stay while it is open'); assert(await isPicture(), 'no video may replace a photo');
     assert.equal(await post({}), 403); assert.equal(await post({ Origin: 'https://evil.example' }), 403); assert.equal(await seen(), 'B sharp', 'websites cannot control the TV');
     await page.evaluate(() => go('')); await expect('black', 'back to the grid');
     await page.evaluate(() => go('C')); await expect('C sharp', 'open another');

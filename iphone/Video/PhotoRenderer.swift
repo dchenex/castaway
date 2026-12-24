@@ -58,14 +58,16 @@ enum PhotoRenderer {
         canvas.draw(image, in: CGRect(x: at.minX, y: Double(height) - at.maxY, width: at.width, height: at.height)) // counted from the bottom
     }
 
-    /// The same picture in 1080p as a JPEG file, which a TV can show at once.
-    static func still(_ photo: Picture?, part: CGRect? = nil) -> Data? {
-        guard let canvas = CGContext(data: nil, width: width / 2, height: height / 2, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: layout) else { return nil }
-        canvas.scaleBy(x: 0.5, y: 0.5)
-        draw(photo, part, on: canvas, .medium)
+    /// The picture for the TV as a JPEG file: in 1080p, which is what most TVs draw pages in, `large` in 4K,
+    /// or `small` for photos that fly past. `quickly` is for while zooming.
+    static func still(_ photo: Picture?, part: CGRect? = nil, large: Bool = false, small: Bool = false, quickly: Bool = false) -> Data? {
+        let share = large ? 1 : small ? 4 : 2, quickly = quickly || small
+        guard let canvas = CGContext(data: nil, width: width / share, height: height / share, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: layout) else { return nil }
+        canvas.scaleBy(x: 1 / Double(share), y: 1 / Double(share))
+        draw(photo, part, on: canvas, quickly ? .medium : .high)
         let file = NSMutableData()
         guard let image = canvas.makeImage(), let writer = CGImageDestinationCreateWithData(file, "public.jpeg" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(writer, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as [CFString: Any] as CFDictionary)
+        CGImageDestinationAddImage(writer, image, [kCGImageDestinationLossyCompressionQuality: quickly ? 0.85 : 0.95] as [CFString: Any] as CFDictionary)
         return CGImageDestinationFinalize(writer) ? file as Data : nil
     }
 

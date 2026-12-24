@@ -66,7 +66,7 @@ final class TVs: ObservableObject {
     private func save() { store.set(try? JSONEncoder().encode(list.filter { $0.key != nil }), forKey: "tvs") }
 
     /// Opens the page on the TV. `path` is what follows this Mac's own address, such as ":8080/1234".
-    func send(_ tv: TV, path: String) {
+    func send(_ tv: TV, path: String, opened: String = "Opened. Press OK on the TV remote for full screen, which also keeps its screen saver away.") {
         guard busy.insert(tv.id).inserted else { return }
         notes[tv.id] = "Connecting…"
         Task {
@@ -81,7 +81,7 @@ final class TVs: ObservableObject {
                         }
                     }
                 }
-                notes[tv.id] = "Opened. Press OK on the TV remote for full screen, which also keeps its screen saver away."
+                notes[tv.id] = opened
             } catch { notes[tv.id] = (error as? LGTV.Trouble)?.text ?? "That did not work: \(error.localizedDescription)" }
             busy.remove(tv.id)
         }

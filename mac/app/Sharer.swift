@@ -39,6 +39,7 @@ final class Sharer: NSObject, ObservableObject {
             guard let url = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
             let server = StreamServer(page: try Data(contentsOf: url), code: code, maxBacklog: 16_000_000)
             server.tvApp = Bundle.main.url(forResource: "projector", withExtension: "apk").flatMap { try? Data(contentsOf: $0) }
+            server.colourCheck = Bundle.main.url(forResource: "check", withExtension: "html").flatMap { try? Data(contentsOf: $0) }
             port = try Self.start(server)
             feed = Feed(server: server, quality: quality)
             feed?.sendsSound = sendsSound
@@ -53,10 +54,9 @@ final class Sharer: NSObject, ObservableObject {
             self?.feed?.video.capture(picture, orientation: orientation, time: time, now: self?.photos.isFilm == false, whole: isNew)
             return time.seconds
         }
-        photos.still = { [weak self] id, copy, time in
-            guard let feed = self?.feed else { return }
-            feed.server.sendStill(copy, id: id, time: time.flatMap(feed.video.streamTime) ?? .infinity)
-        }
+        photos.still = { [weak self] id, copy in self?.feed?.server.sendStill(copy, id: id) }
+        photos.uncover = { [weak self] time in self?.feed?.showVideo(from: time) }
+        photos.drawsLarge = { [weak self] in self?.feed?.server.drawsLarge == true }
         feed?.server.onReport = { [weak self] report in Task { @MainActor in self?.photos.report(report) } }
         photos.prepare = { [weak self] film in self?.feed?.video.setQuality(film ? .smooth : .sharp) }
         photos.playsOnTV = { [weak self] in self?.sendsSound == true && (self?.feed?.server.viewerCount ?? 0) > 0 }
@@ -91,6 +91,7 @@ final class Sharer: NSObject, ObservableObject {
     }
 
     /// Opens the sharing page on a TV.
+    func checkColours(on tv: TVs.TV) { if feed != nil { tvs.send(tv, path: ":\(port)/check", opened: "The colour check is on the TV. OK on its remote shows the next one. Send to TV brings Castaway back.") } }
     func send(to tv: TVs.TV) { if feed != nil { tvs.send(tv, path: ":\(port)/\(code)") } }
 
     func choose() { problem = nil; needsPermission = false; SCContentSharingPicker.shared.present() }
@@ -143,6 +144,7 @@ final class Sharer: NSObject, ObservableObject {
             feed.resume()
             stream = new
             try await new.startCapture()
+            feed.showVideo(from: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
             problem = nil; needsPermission = false
             setSharing(true)
         } catch {
@@ -232,6 +234,8 @@ final class Feed: NSObject, SCStreamOutput {
 
     func pause() { video.pause() }
     func resume() { video.resume() }
+    /// Takes a photo off the TV once the TV has reached this time on the Mac's clock.
+    func showVideo(from time: Double) { server.showVideo(from: video.streamTime(time) ?? .infinity) }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         switch type {

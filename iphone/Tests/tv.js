@@ -39,9 +39,17 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     console.log({ sizes: [...sizes], worstDelaySeconds: worst.toFixed(2), toneHeard: `${loud}/36`, frames: frames.at(-1), errors });
     assert(sizes.has('498x1080') && sizes.has('1920x886'), 'both orientations must play');
     assert(worst < 1.5, 'must stay near live'); assert(loud > 24, 'tone must be heard'); assert(frames.at(-1) > 200); assert.deepEqual(errors, []);
-    const covered = await tv.evaluate(() => window.covered); console.log('a small copy covered the video for', covered, said.match(/report.*/g));
-    assert(covered.length >= 2 && covered.every((ms) => ms > 2300 && ms < 4200), 'the small copy must stay until the video has caught up');
-    assert(/still/.test(said) && /sharp/.test(said), 'the TV must report both');
+    const covered = await tv.evaluate(() => window.covered); console.log('a picture covered the video for', covered, said.match(/report.*/g));
+    assert(covered.length >= 2 && covered.slice(0, 2).every((ms) => ms > 2300 && ms < 4200), 'a picture must stay until the video has caught up');
+    assert(/still/.test(said), 'the TV must report it');
+    // A photo is never replaced by video, not even after a while, and a TV that joins later gets it too.
+    const covers = (page) => page.evaluate(() => { const s = document.getElementById('still'); return s.style.display === 'block' && s.naturalWidth === 1920 && document.elementFromPoint(300, 300) === s && document.getElementById('panel').className === 'off'; });
+    while ((said.match(/"id"/g) || []).length < 3) await tv.waitForTimeout(100);
+    const plays = () => tv.evaluate(() => document.getElementById('video').currentTime), before = await plays();
+    for (let i = 0; i < 9; i++) { await tv.waitForTimeout(1000); assert(await covers(tv), 'a photo must stay'); }
+    assert(await plays() > before + 7, 'the video must play on below it, against screen savers');
+    const second = await browser.newPage(); await second.goto(`${base}/4821`); await second.waitForTimeout(1500);
+    assert(await covers(second), 'a TV that joins late must get the photo'); await second.close();
     // The device falls asleep and wakes up: the TV must notice, wait, and carry on by itself.
     const panel = (off) => tv.waitForFunction((off) => (document.getElementById('panel').className === 'off') === off, off, { timeout: 25000 });
     srv.kill('SIGSTOP'); await panel(false); srv.kill('SIGCONT'); await panel(true); console.log('reconnected by itself');

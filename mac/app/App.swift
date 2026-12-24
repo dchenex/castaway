@@ -7,7 +7,10 @@ struct WiFiScreenShareApp: App {
 
     var body: some Scene {
         Window("Castaway", id: "main") { ContentView(sharer: sharer) }.windowResizability(.contentSize)
-            .commands { CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } } }
+            .commands {
+                CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } }
+                CommandGroup(replacing: .help) { ColourCheckMenu(tvs: sharer.tvs, check: sharer.checkColours) }
+            }
         MenuBarExtra {
             MenuBarMenu(sharer: sharer)
         } label: { // the menu bar is in sight while the browser is in front
@@ -155,6 +158,17 @@ struct TVList: View {
     }
 }
 
+/// Compares video with a plain picture on the TV, for when photos change their look there.
+struct ColourCheckMenu: View {
+    @ObservedObject var tvs: TVs
+    let check: (TVs.TV) -> Void
+
+    var body: some View {
+        if tvs.list.isEmpty { Button("Check Colours on Your TV") {}.disabled(true) }
+        ForEach(tvs.list) { tv in Button("Check Colours on \(tv.name)") { check(tv) }.disabled(tvs.busy.contains(tv.id)) }
+    }
+}
+
 struct FollowView: View {
     @ObservedObject var photos: PhotoFollower
     @State private var trouble: String?
@@ -183,8 +197,7 @@ struct FollowView: View {
                 if let t = photos.timing, let onTV = t.onTV {
                     let seconds = { (n: Double) in String(format: "%.1f s", max(0, n)) }
                     Text("Last photo: on the TV after \(seconds(onTV))\(t.sharp.map { ", sharp after " + seconds($0) } ?? "").\n"
-                        + "\(t.ahead ? "Loaded ahead" : "Not loaded ahead"). Google \(seconds(t.arrived)), Mac \(seconds(t.drawn)), TV \(seconds(onTV - t.arrived - t.drawn))"
-                        + "\(t.behind.map { ", video behind by " + seconds($0) } ?? "").")
+                        + "\(t.ahead ? "Loaded ahead" : "Not loaded ahead"). Google \(seconds(t.arrived)), Mac \(seconds(t.drawn)), TV \(seconds(onTV - t.arrived - t.drawn)).")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
             } else {
