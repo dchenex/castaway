@@ -60,6 +60,7 @@ final class Player extends Thread {
     private volatile boolean shown, broken;
     private volatile double videoFrom = Double.NaN; // the stream time at which the video takes over from the photo
     private long markedAt;
+    private volatile boolean covered; // by a photo
 
     Player(String address, String code, Surface surface, int pixels, Listener listener) {
         super("player");
@@ -140,11 +141,12 @@ final class Player extends Thread {
             videoFrom = Double.longBitsToDouble((long) i32(data, 4) << 32 | i32(data, 8) & 0xFFFFFFFFL);
         } else {
             videoFrom = Double.NaN;
+            if (!covered) { closeDecoder(); shown = false; firstVideo = 0; covered = true; } // so that no old frame shows up after the photo
             listener.onPhoto(i32(data, 0), Arrays.copyOfRange(data, 12, data.length));
         }
     }
 
-    private void reveal() { videoFrom = Double.NaN; listener.onVideo(); }
+    private void reveal() { videoFrom = Double.NaN; covered = false; listener.onVideo(); }
 
     // Video
 
@@ -303,7 +305,7 @@ final class Player extends Thread {
         interrupted(); // so that waiting for the decoder still works while stopping
         closeDecoder(); closeSound();
         if (connection != null) connection.disconnect();
-        broken = false; shown = false; firstVideo = 0; videoFrom = Double.NaN;
+        broken = false; shown = false; firstVideo = 0; videoFrom = Double.NaN; covered = false;
     }
 
     private static int u16(byte[] b, int at) { return (b[at] & 255) << 8 | b[at + 1] & 255; }

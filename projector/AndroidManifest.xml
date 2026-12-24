@@ -22,7 +22,5 @@
                 <data android:scheme="castaway" />
             </intent-filter>
         </activity>
-        <activity android:name=".CheckActivity" android:exported="false"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density" />
     </application>
 </manifest>

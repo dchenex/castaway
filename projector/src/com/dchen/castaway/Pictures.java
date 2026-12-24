@@ -2,124 +2,83 @@ package com.dchen.castaway;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.Rect;
+import android.os.Handler;
 import android.util.Log;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
-import android.view.View;
+import android.widget.ImageView;
+import java.util.concurrent.Semaphore;
 
 /**
- * Draws photos on a 4K layer of their own, above the video. TVs process video, so the same photo often looks
- * brighter and harder there. Whether the device puts this layer on the screen in 4K or shrinks it to the 1080p
- * of its menus is up to the device: see CheckActivity. All methods are for the main thread, except `offer`.
+ * Reads the photos that come as JPEG files and puts them over the video. The Mac makes them in the size that the
+ * device draws in. On a Chromecast with Google TV that is 1080p; larger ones are only shrunk, as a test on it showed.
  */
-final class Pictures extends Thread implements SurfaceHolder.Callback {
+final class Pictures extends Thread {
     interface Listener {
-        /** A photo is on the screen, `id` having taken this many milliseconds since it came. Called from this thread. */
+        /** A photo is up, `took` milliseconds after it came. Called on the main thread. */
         void onDrawn(int id, int width, int height, long took);
     }
 
-    static final int WIDTH = 3840, HEIGHT = 2160;
-    private static final String TAG = "Castaway";
-
-    private final SurfaceView view;
+    private final ImageView view;
+    private final Handler main;
     private final Listener listener;
-    private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final Object drawing = new Object(); // held while the surface is in use
+    private final Semaphore room = new Semaphore(1); // so that photos never pile up in front of a slow screen
 
-    // Guarded by this
-    private byte[] next;
-    private int nextId;
+    private byte[] next; // guarded by this, like the four below
+    private int nextId, latest = Integer.MIN_VALUE, cleared;
     private long nextCame;
-    private boolean stale;
+    private Bitmap shown; // main thread only
 
-    private boolean ready; // guarded by `drawing`
-    private Bitmap picture; // this thread only
-
-    Pictures(SurfaceView view, Listener listener) {
+    Pictures(ImageView view, Handler main, Listener listener) {
         super("pictures");
-        this.view = view; this.listener = listener;
-        view.setZOrderMediaOverlay(true); // above the video, below the menus
-        view.getHolder().setFormat(PixelFormat.RGBX_8888); // opaque, so that the video below costs nothing
-        view.getHolder().setFixedSize(WIDTH, HEIGHT);
-        view.getHolder().addCallback(this);
-        view.setVisibility(View.GONE);
+        this.view = view; this.main = main; this.listener = listener;
+        view.setScaleType(ImageView.ScaleType.FIT_CENTER); // never changes a picture's shape
     }
 
-    /** Takes a JPEG file. If they come faster than they can be drawn, only the latest counts. */
+    /**
+     * If they come faster than they can be shown, as while zooming, only the latest counts. The Mac numbers its
+     * photos upwards and sends a better copy under the same number, so a lower one is late and never replaces a newer one.
+     */
     synchronized void offer(byte[] file, int id) {
+        if (id < latest) { Log.i("Castaway", "photo " + id + " came after " + latest); return; }
+        latest = id;
         next = file; nextId = id; nextCame = System.nanoTime();
         notifyAll();
     }
 
-    /** Without the view there is no layer, and the video shows. */
-    void show(boolean on) { view.setVisibility(on ? View.VISIBLE : View.GONE); }
-
-    void finish() { interrupt(); }
+    /** Takes the photo away, also one that is still being read. For the main thread. */
+    synchronized void clear() {
+        next = null; latest = Integer.MIN_VALUE; cleared++;
+        view.setImageDrawable(null);
+        if (shown != null) shown.recycle();
+        shown = null;
+    }
 
     @Override public void run() {
-        int id = 0;
-        long came = 0;
-        while (true) {
-            byte[] file;
-            synchronized (this) {
-                try { while (next == null && !stale) wait(); } catch (InterruptedException e) { return; }
-                file = next; next = null; stale = false;
-                if (file != null) { id = nextId; came = nextCame; }
-            }
-            if (file != null) read(file);
-            if (picture == null || !draw()) continue; // drawn once there is a surface
-            Log.i(TAG, "picture " + picture.getWidth() + "x" + picture.getHeight());
-            listener.onDrawn(id, picture.getWidth(), picture.getHeight(), (System.nanoTime() - came) / 1_000_000);
-        }
-    }
-
-    /** Reads into the memory of the last one where it fits, because a 4K photo takes 33 MB. */
-    private void read(byte[] file) {
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inMutable = true;
-        options.inBitmap = picture;
-        Bitmap now = null;
         try {
-            now = BitmapFactory.decodeByteArray(file, 0, file.length, options);
-        } catch (IllegalArgumentException e) { // too large for that memory
-            options.inBitmap = null;
-            picture = null;
-            try { now = BitmapFactory.decodeByteArray(file, 0, file.length, options); } catch (OutOfMemoryError full) { Log.w(TAG, "no memory for a 4K picture"); }
-        }
-        if (now == null) { Log.w(TAG, "a picture could not be read"); return; }
-        picture = now;
-    }
-
-    private boolean draw() {
-        synchronized (drawing) {
-            if (!ready) return false;
-            Canvas canvas = view.getHolder().getSurface().lockCanvas(null);
-            try {
-                int w = picture.getWidth(), h = picture.getHeight();
-                double scale = Math.min((double) canvas.getWidth() / w, (double) canvas.getHeight() / h); // never changes its shape
-                int width = (int) Math.round(w * scale), height = (int) Math.round(h * scale);
-                int left = (canvas.getWidth() - width) / 2, top = (canvas.getHeight() - height) / 2;
-                if (width < canvas.getWidth() || height < canvas.getHeight()) canvas.drawColor(Color.BLACK);
-                canvas.drawBitmap(picture, null, new Rect(left, top, left + width, top + height), scale == 1 ? null : smooth);
-            } finally {
-                view.getHolder().getSurface().unlockCanvasAndPost(canvas);
+            while (true) {
+                room.acquire();
+                byte[] file;
+                int id, before;
+                long came;
+                synchronized (this) {
+                    while (next == null) wait();
+                    file = next; id = nextId; came = nextCame; next = null; before = cleared;
+                }
+                Bitmap photo = null;
+                try { photo = BitmapFactory.decodeByteArray(file, 0, file.length); } catch (OutOfMemoryError e) { /* the last one stays */ }
+                if (photo == null) { Log.w("Castaway", "a picture could not be read"); room.release(); continue; }
+                Bitmap ready = photo;
+                main.post(() -> show(ready, id, came, before));
             }
-            return true;
-        }
+        } catch (InterruptedException e) { /* closing */ }
     }
 
-    @Override public void surfaceCreated(SurfaceHolder holder) {}
-
-    @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (width != WIDTH || height != HEIGHT) return; // not the full size yet
-        synchronized (drawing) { ready = true; }
-        synchronized (this) { stale = true; notifyAll(); }
+    private void show(Bitmap photo, int id, long came, int before) {
+        room.release();
+        synchronized (this) { if (before != cleared) { photo.recycle(); return; } }
+        view.setImageBitmap(photo);
+        if (shown != null) shown.recycle();
+        shown = photo;
+        Log.i("Castaway", "photo " + id + ", " + photo.getWidth() + "x" + photo.getHeight());
+        listener.onDrawn(id, photo.getWidth(), photo.getHeight(), (System.nanoTime() - came) / 1_000_000);
     }
-
-    @Override public void surfaceDestroyed(SurfaceHolder holder) { synchronized (drawing) { ready = false; } }
 }

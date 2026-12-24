@@ -24,10 +24,10 @@ import Foundation
     }
 
     static func main() throws {
-        let args = CommandLine.arguments // page, 4K H.264, TV app, 1080p H.264, portrait H.264, 4K JPEG
+        let args = CommandLine.arguments // page, 4K H.264, TV app, 1080p H.264, portrait H.264, 1080p JPEG, 4K JPEG
         let photo = try load(args[2], 3840, 2160), movie = try load(args[4], 1920, 1080), portrait = try load(args[5], 1216, 2160)
         let server = StreamServer(page: try Data(contentsOf: URL(fileURLWithPath: args[1])), code: "4821", maxBacklog: 16_000_000)
-        let picture = try Data(contentsOf: URL(fileURLWithPath: args[6]))
+        let picture = try Data(contentsOf: URL(fileURLWithPath: args[6])), slow = try Data(contentsOf: URL(fileURLWithPath: args[7]))
         server.tvApp = try Data(contentsOf: URL(fileURLWithPath: args[3]))
         let lock = NSLock(); var restart = false
         server.onNeedsKeyFrame = { lock.lock(); restart = true; lock.unlock() }
@@ -40,9 +40,12 @@ import Foundation
             let play = (try? String(contentsOfFile: "build/play", encoding: .utf8)) ?? "" // what emulator.sh asks for
             let now = ProcessInfo.processInfo.systemUptime
             if play != playing {
-                if play == "picture" { server.sendStill(picture, id: 7) } else if playing == "picture" { server.showVideo(from: mux.streamTime(now) ?? .infinity) }
+                if play == "picture" { server.sendStill(picture, id: 7) } else if play == "both" { server.sendStill(picture, id: 20) } else if play == "late" { // a large zoomed photo just before the next photo, and once more after it
+                    for (file, id, wait) in [(slow, 8, 0.5), (picture, 9, 12.0), (slow, 8, 0)] { server.sendStill(file, id: UInt32(id)); Thread.sleep(forTimeInterval: wait) }
+                } else if playing == "both" || playing == "late" || playing == "picture" { server.showVideo(from: 0) }
                 playing = play; at = 0
             }
+            if play == "picture" || play == "late" { continue } // no video while a photo is up, except from older senders ("both")
             let clip = play == "video" ? movie : play == "portrait" ? portrait : photo
             let frame = clip.frames[at % clip.frames.count]; at += 1
             if frame.key { server.setVideo(clip.p) }
