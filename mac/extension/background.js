@@ -25,11 +25,11 @@ async function photo(src, tab) {
   return blob;
 }
 
-async function pass(blob, seq, step, ahead) {
+async function pass(blob, seq, step, kind = '') {
   const photo = await blob;
   if (seq !== newest) return;
-  const answer = await toApp(`/photo?step=${step}${ahead ? '&ahead' : ''}`, seq, photo);
-  if (ahead && answer.status === 403) await toApp(`/photo?step=${step}`, seq, photo); // app 0.13 or older
+  const answer = await toApp(`/photo?step=${step}${kind}`, seq, photo);
+  if (kind && answer.status === 403) await toApp(`/photo?step=${step}`, seq, photo); // app 0.13 or older
 }
 
 // 4K copies of the photos around the open one, the latest used last.
@@ -57,7 +57,7 @@ async function show({ src, id, seq }, tab) {
   const began = Date.now(), since = (what) => note(`${what} after ${Date.now() - began} ms`);
   // The copy already on screen arrives at once; the 4K one replaces it a moment later.
   const ahead = kept.get(identity(src))?.done, quick = ahead || at4K(src) === src ? null : photo(src, tab).then((p) => pass(p, seq, 1)).then(() => since('small copy')).catch(() => {});
-  await sharp(src, id, tab).then((p) => pass(p, seq, 2, ahead)).then(() => since(ahead ? '4K, loaded ahead,' : '4K')).catch((e) => note(`4K failed: ${e.message}`));
+  await sharp(src, id, tab).then((p) => pass(p, seq, 2, ahead ? '&ahead' : '')).then(() => since(ahead ? '4K, loaded ahead,' : '4K')).catch((e) => note(`4K failed: ${e.message}`));
   await quick;
 }
 
@@ -92,7 +92,7 @@ async function strip({ row, at, marked, seq }, tab) {
       }
       x += wide[i] + gap;
     });
-    await pass(canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), seq, step);
+    await pass(canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), seq, step, '&row');
   };
   const slow = await Promise.race([all.then(() => false), pause(250).then(() => true)]);
   if (slow) { await draw(1); await Promise.race([all, pause(5000)]); }
@@ -114,7 +114,7 @@ async function handle(message, tab) {
     if (!copy?.done) return 'none';
     newest = seq; endFilm();
     const began = Date.now();
-    await pass(copy.photo, seq, 2, true); note(`4K, before the page drew it, after ${Date.now() - began} ms`);
+    await pass(copy.photo, seq, 2, '&ahead'); note(`4K, before the page drew it, after ${Date.now() - began} ms`);
     return 'shown';
   } else if (type === 'opened') { // the one that 'early' has shown already
     open = { src: message.src, seq };

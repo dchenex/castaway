@@ -9,7 +9,7 @@ final class PhotoLink: @unchecked Sendable {
     private static let largest = 80_000_000
 
     enum Message: Sendable { 
-        case photo(Data, step: Int), clear, beat(version: String?, inChrome: Bool)
+        case photo(Data, step: Int, ahead: Bool, row: Bool), clear, beat(version: String?, inChrome: Bool)
         case view(CGRect?), film(Film), filmEnd, want, bytes(Data, from: Int64)
     }
 
@@ -61,9 +61,9 @@ final class PhotoLink: @unchecked Sendable {
         guard data.count - end.upperBound >= length else { return .more }
         let body = data.subdata(in: end.upperBound..<end.upperBound + length)
         switch request[1] {
-        case "/photo?step=1": return .message(.photo(body, step: 1), number)
-        case "/photo?step=2": return .message(.photo(body, step: 2), number)
-        case "/photo?step=3": return .message(.photo(body, step: 3), number)
+        case let path where path.hasPrefix("/photo?step="):
+            guard let step = path.dropFirst(12).first?.wholeNumberValue, (1...3).contains(step) else { return .refuse }
+            return .message(.photo(body, step: step, ahead: path.hasSuffix("&ahead"), row: path.hasSuffix("&row")), number)
         case "/view":
             let part = String(decoding: body, as: UTF8.self).split(separator: ",").compactMap { Double($0) }
             guard part.count == 4, part.allSatisfy({ (0...1).contains($0) }), part[2] > 0, part[3] > 0 else { return .message(.view(nil), number) }

@@ -59,12 +59,12 @@ const google = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.r
   setTimeout(() => r.writeHead(200, { 'Content-Type': 'image/png' }).end(png(...sized(things[m[1]], m[2]))), large ? 800 : 60);
 });
 
-// The app. Older ones (0.13 and before) do not know "&ahead" and refuse it.
+// The app. Older ones (0.13 and before) do not know "&ahead" or "&row" and refuse them.
 const got = []; let wanted = '', newer = false;
 const app = http.createServer((q, r) => {
   const parts = []; q.on('data', (d) => parts.push(d)).on('end', async () => {
     const body = Buffer.concat(parts), seq = +q.headers['x-seq'];
-    if (q.url.endsWith('&ahead') && !newer) return r.writeHead(403).end();
+    if (/&(ahead|row)$/.test(q.url) && !newer) return r.writeHead(403).end();
     if (q.url.startsWith('/photo') && body[0] === 0xff) { got.push({ what: 'strip', seq, at: Date.now() }); if (process.env.STRIP) fs.writeFileSync(process.env.STRIP, body); }
     else if (q.url.startsWith('/photo')) got.push({ what: 'photo', step: +q.url.match(/step=(\d)/)[1], w: body.readUInt32BE(16), h: body.readUInt32BE(20), seq, at: Date.now() });
     else if (q.url === '/film') got.push({ what: 'film', seq, at: Date.now(), ...JSON.parse(body) });
