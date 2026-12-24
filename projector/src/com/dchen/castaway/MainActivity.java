@@ -45,7 +45,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         address = saved.getString("address", null);
         code = saved.getString("code", null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        useSharpestMode();
+        useSharpestMode(this);
         build();
         openLink(getIntent());
     }
@@ -69,8 +69,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** Asks for the largest output the projector accepts, such as 3840 x 2160. */
-    private void useSharpestMode() {
-        Display display = getWindowManager().getDefaultDisplay();
+    static void useSharpestMode(Activity activity) {
+        Display display = activity.getWindowManager().getDefaultDisplay();
         Display.Mode now = display.getMode(), best = now;
         for (Display.Mode mode : display.getSupportedModes()) {
             long size = (long) mode.getPhysicalWidth() * mode.getPhysicalHeight(), top = (long) best.getPhysicalWidth() * best.getPhysicalHeight();
@@ -78,9 +78,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             if (size > top || size == top && closer) best = mode;
         }
         if (best.getModeId() == now.getModeId()) return;
-        WindowManager.LayoutParams window = getWindow().getAttributes();
+        WindowManager.LayoutParams window = activity.getWindow().getAttributes();
         window.preferredDisplayModeId = best.getModeId();
-        getWindow().setAttributes(window);
+        activity.getWindow().setAttributes(window);
     }
 
     // Finding and connecting
@@ -107,6 +107,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void look() {
         halt();
         say("Looking for your Mac…", "Open Castaway on your Mac. Both need to be on the same Wi-Fi.");
+        LinearLayout row = row();
+        row.addView(button("4K check", this::check));
+        choices.addView(row);
+        row.getChildAt(0).requestFocus();
         Thread me = new Thread("search") {
             @Override public void run() { try {
                 List<String> found = Finder.find(MainActivity.this);
@@ -259,14 +263,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         digits.setText(out);
     }
 
-    /** Number keys work too, and OK shows the picture's size while something is on screen. */
+    /** Number keys work too. While something is on screen, OK shows its size, and OK again opens the 4K check. */
     @Override public boolean onKeyDown(int key, KeyEvent event) {
         boolean asking = panel.getVisibility() == View.VISIBLE && digits.getVisibility() == View.VISIBLE;
         if (asking && key >= KeyEvent.KEYCODE_0 && key <= KeyEvent.KEYCODE_9) { type(key - KeyEvent.KEYCODE_0); return true; }
         if (asking && key == KeyEvent.KEYCODE_DEL) { erase(); return true; }
-        if (panel.getVisibility() == View.GONE && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) { describe(); return true; }
+        if (panel.getVisibility() == View.GONE && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) {
+            if (note.getVisibility() != View.VISIBLE) describe();
+            else if (event.getRepeatCount() == 0) check();
+            return true;
+        }
         return super.onKeyDown(key, event);
     }
+
+    private void check() { startActivity(new Intent(this, CheckActivity.class)); }
 
     private final Runnable hideNote = () -> note.setVisibility(View.GONE);
 
@@ -274,10 +284,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Display.Mode mode = getWindowManager().getDefaultDisplay().getMode();
         String text = "Picture " + pictureWidth + " × " + pictureHeight + ", projector output " + mode.getPhysicalWidth() + " × " + mode.getPhysicalHeight();
         Log.i("Castaway", text);
-        note.setText(text);
+        note.setText(text + "\nPress OK now for the 4K check");
         note.setVisibility(View.VISIBLE);
         main.removeCallbacks(hideNote);
-        main.postDelayed(hideNote, 6000);
+        main.postDelayed(hideNote, 8000);
     }
 
     /** As large as fits without ever changing the picture's shape. Returns whether the size changed. */
