@@ -1,0 +1,74 @@
+#!/bin/bash
+# Builds, tests and publishes the Mac app on a Mac, without GitHub Actions.
+#   mac/release.sh check <branch or commit>     build it and test it; changes nothing on GitHub
+#   mac/release.sh publish <branch or commit>   move main to it and offer the tested build as an update
+# Builds what is on GitHub, never what is in this folder. The tests use a copy of the app with its own name,
+# settings and ports, so the Castaway that is in use keeps running and keeps its key, code and TVs.
+# Needs Xcode, and gh and node in TOOLS, with Playwright and its Chromium.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$(cd .. && pwd); TOOLS=${TOOLS:-$ROOT/tools}; BUILDS=${BUILDS:-$ROOT/builds}
+export PATH="$TOOLS:$TOOLS/node/bin:$PATH" NODE_PATH="$TOOLS/playwright/node_modules" PLAYWRIGHT_BROWSERS_PATH="$TOOLS/browsers"
+[ $# = 2 ] || { sed -n '3,4p' "$0"; exit 2; }
+git fetch -q origin
+SHA=$(git rev-parse -q --verify "origin/$2^{commit}" || git rev-parse -q --verify "$2^{commit}") || { echo "GitHub has no branch or commit called $2."; exit 1; }
+WORK="$BUILDS/$SHA"
+newest() { gh release list -R dchenex/castaway -L 100 --json tagName --jq '[.[].tagName | select(startswith("mac-")) | split("-")[-1] | tonumber] | max'; }
+
+check() {
+  # Higher than every release and every GitHub run, because old runs made builds with their own number.
+  local runs; runs=$(gh api 'repos/dchenex/castaway/actions/workflows/mac.yml/runs?per_page=1' --jq '.workflow_runs[0].run_number')
+  local last; last=$(newest); BUILD=$(( (last > runs ? last : runs) + 1 ))
+  rm -rf "$WORK"; mkdir -p "$WORK/app" "$WORK/test"
+  git archive "$SHA" | tar -x -C "$WORK/app"; git archive "$SHA" | tar -x -C "$WORK/test"
+  echo "== Building $SHA as build $BUILD"
+  BUILD=$BUILD "$WORK/app/mac/app/build.sh" > "$WORK/build.log" 2>&1 & local real=$!
+
+  cd "$WORK/test"
+  sed -i '' -e 's/com\.example\.wifiscreenshare/com.example.castawaytest/g' -e 's/47811/47812/g' -e 's/"Castaway Extension"/"Castaway Test Extension"/' \
+    -e 's/tvs\.start()/_ = 0/' -e 's#MacOS/WiFiScreenShare#MacOS/CastawayTest#g' -e 's#<string>WiFiScreenShare</string>#<string>CastawayTest</string>#' \
+    mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js
+  TRY=$(mktemp -d /tmp/castaway-test.XXXXXX)
+  sed -i '' -e 's/com\.example\.wifiscreenshare/com.example.castawaytest/g' -e 's/47811/47812/g' -e 's/127\.0\.0\.1:8080/127.0.0.1:8090/g' \
+    -e 's/pkill -x WiFiScreenShare/pkill -x CastawayTest/g' -e "s#open /tmp/try/#open -g $TRY/#g" mac/app/Tests/follow.js
+  # If a later change adds another way to reach the real app, stop instead of touching it.
+  if grep -nE 'com\.example\.wifiscreenshare|47811|"Castaway Extension"|tvs\.start\(\)|pkill -x WiFiScreenShare|/tmp/try|:8080' mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js mac/app/Tests/follow.js | grep -v 'Sharer.swift.*8080\|TVs.swift.*8080'; then
+    echo "FAILED: the test copy could still reach the real Castaway, at the lines above."; exit 1
+  fi
+  BUILD=$BUILD mac/app/build.sh > "$WORK/test-build.log" 2>&1 & local copy=$!
+  wait $real || { grep -E 'error:|failed' "$WORK/build.log" || tail -30 "$WORK/build.log"; echo "FAILED to compile. Full log: $WORK/build.log"; exit 1; }
+
+  wait $copy || { tail -30 "$WORK/test-build.log"; exit 1; }
+  trap 'pkill -x CastawayTest || true; defaults delete com.example.castawaytest 2>/dev/null || true; rm -rf "$TRY"' EXIT
+  ditto -x -k mac/app/build/WiFiScreenShare.zip "$TRY"
+  defaults write com.example.castawaytest code 4821; defaults write com.example.castawaytest port -int 8090
+  local failed=0; step() { echo "== $1"; shift; "$@" || { echo "FAILED: $*"; failed=1; }; }
+  # These three have their own ports, so they run side by side. The real app's test runs alone, because it times things.
+  local names=("A phone screen, turned every way" "A Mac screen, dot for dot" "A portrait photo") jobs=() i
+  local feed=(mac/app/build/feed iphone/StreamCore/tv.html)
+  node mac/app/Tests/tv.js "${feed[@]}" > "$WORK/0.log" 2>&1 & jobs+=($!)
+  node mac/app/Tests/sharp.js "${feed[@]}" > "$WORK/1.log" 2>&1 & jobs+=($!)
+  node mac/app/Tests/sharp.js "${feed[@]}" photo > "$WORK/2.log" 2>&1 & jobs+=($!)
+  for i in 0 1 2; do step "${names[$i]}" wait "${jobs[$i]}"; cat "$WORK/$i.log"; done
+  open -g "$TRY/Castaway.app"
+  step "The app serves the TV page" curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8090/4821
+  step "A wrong code is refused" [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8090/stream?code=0000')" = 403 ]
+  step "Photos and videos in Chrome" node mac/app/Tests/follow.js mac/extension 4821
+  [ $failed = 0 ] || { echo "Not every test passed, so this build can't be published."; exit 1; }
+  echo "$BUILD" > "$WORK/passed"
+  echo "PASSED: build $BUILD of $SHA. Not run here: the LG TV, Zen, WebKit and updating tests."
+}
+
+publish() {
+  [ -f "$WORK/passed" ] || { echo "Run '$0 check $2' first: only a build that passed can be published."; exit 1; }
+  local build zip plist version; build=$(cat "$WORK/passed"); zip="$WORK/app/mac/app/build/WiFiScreenShare.zip"
+  plist="$WORK/app/mac/app/build/Castaway.app/Contents/Info.plist"; version=$(plutil -extract CFBundleShortVersionString raw "$plist")
+  [ "$(plutil -extract CFBundleVersion raw "$plist")" = "$build" ] && [ "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.example.wifiscreenshare ] || { echo "The app's build number or ID is wrong."; exit 1; }
+  [ "$build" -gt "$(newest)" ] || { echo "A newer build is out already. Run the check again."; exit 1; }
+  git merge-base --is-ancestor origin/main "$SHA" || { echo "main has changes that $2 lacks. Merge main into it and check again."; exit 1; }
+  git push origin "$SHA:refs/heads/main"
+  gh release create "mac-$version-$build" "$zip" -R dchenex/castaway --target "$SHA" --latest --title "$version ($build)" \
+    --notes "$(git log -1 --format=%B "$SHA" | sed -E '/^(Co-Authored-By|Claude-Session):/d; s/ *\[skip ci\]//')"
+}
+
+case $1 in check) check "$@" ;; publish) publish "$@" ;; *) sed -n '3,4p' "$0"; exit 2 ;; esac

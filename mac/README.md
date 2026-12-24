@@ -37,8 +37,10 @@ repository. It is kept in a file on your Mac that only your account can read, an
 
 If the app says the add-on in Zen is out of date, click **Update it** next to that message.
 
-Every push to `main` that passes the Mac tests becomes a
-[release](https://github.com/dchenex/castaway/releases). Raise
+Updates are built and published on a Mac with `mac/release.sh`, because GitHub's free build time runs
+out. `mac/release.sh check <branch>` builds and tests what is on GitHub under that name, and
+`mac/release.sh publish <branch>` moves `main` to it and makes the tested build the newest
+[release](https://github.com/dchenex/castaway/releases). A push to `main` alone publishes nothing. Raise
 `CFBundleShortVersionString` in `app/Info.plist` for a new version name, and `version` in both
 extension manifests when the extension changes. The build number counts up by itself.
 
