@@ -161,6 +161,7 @@ final class Sharer: NSObject, ObservableObject {
     private func fail(_ error: Error) {
         stream = nil
         feed?.pause()
+        if !isFollowing { photos.blacken() } // no last frame of the screen may stay on the TV, as when macOS ends the sharing
         let error = error as NSError
         if error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userDeclined.rawValue {
             needsPermission = true
