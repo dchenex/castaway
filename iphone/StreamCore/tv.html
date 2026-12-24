@@ -24,7 +24,7 @@ p{max-width:75vw}
   function $(id) { return document.getElementById(id); }
   var from = 'your device'; // the app puts in what it runs on
   var video = $('video'), code = location.pathname.slice(1), ctx = null, nextTime = 0;
-  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080, refused = false;
+  var source, sb, waiting, codec, heard = 0, run = 0, firstData = 0, max = 1080, refused = false, version = null;
   // iPhones only have the "managed" kind of this player.
   var Player = window.MediaSource || window.ManagedMediaSource, managed = !window.MediaSource;
   try { if (Player.isTypeSupported('video/mp4; codecs="avc1.640033"')) max = 2160; } catch (e) {}
@@ -75,7 +75,9 @@ p{max-width:75vw}
       if (r.status === 403) { show('That code is not right. Check the address in the app.'); return; }
       if (r.status === 429) { show('Too many wrong codes. Trying again shortly…'); return retry(me, 10000); }
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
-      heard = Date.now();
+      var now = r.headers.get('X-Page'); // which page the app has
+      if (version && now && now !== version) return location.reload(); // the app was updated while this one was open
+      version = now; heard = Date.now();
       show('Connected to ' + from + '. Choose what to share there.');
       hidden();
       return read(r.body.getReader(), me);
