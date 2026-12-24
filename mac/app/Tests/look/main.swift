@@ -1,4 +1,5 @@
 // Measures what this app does to a picture on its way to the TV: scaling first, then the video encoder. No windows.
+// look colours         only checks that greys and colours arrive as they left, and fails if not.
 // look [photo file]    prints numbers, and writes what went in and what came out as PNG crops into the current folder.
 import AVFoundation
 import ImageIO
@@ -91,7 +92,7 @@ final class Box: @unchecked Sendable {
 }
 
 /// Sends a picture through the real encoder and server, collects the stream as a TV would, and plays it back.
-func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt16) -> (first: Planes, settled: Planes) {
+func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt16, seconds: UInt32 = 4) -> (first: Planes, settled: Planes) {
     let server = StreamServer(page: Data(), code: "4821", maxBacklog: 64_000_000)
     let video = VideoPipeline(server: server, quality: .sharp, framed: true)
     server.onNeedsKeyFrame = { video.requestKeyFrame() }
@@ -107,7 +108,7 @@ func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt
     }
     while server.viewerCount == 0 { usleep(20_000) }
     video.capture(picture, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()), now: true, whole: true)
-    sleep(4); video.stop(); usleep(300_000); server.stop(); close(fd)
+    sleep(seconds); video.stop(); usleep(300_000); server.stop(); close(fd)
 
     let all = box.bytes
     var at = all.range(of: Data("\r\n\r\n".utf8))!.upperBound, film = Data(), sizes: [Int] = [], hasSetup = false
@@ -140,6 +141,48 @@ func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt
     if reader.status == .failed { line("\(name): could not play it back: \(String(describing: reader.error))") }
     return (one!, planes(last!))
 }
+
+// 0. Colours, for every kind of picture the app sends. A photo arrives as RGB; screens and videos as video, with labels.
+let shades = [(26, 26, 26), (77, 77, 77), (104, 104, 104), (160, 160, 160), (128, 90, 70), (70, 110, 150), (200, 60, 50), (255, 255, 255)]
+func video(_ c: (Int, Int, Int), _ kr: Double, _ kb: Double) -> [Double] {
+    let r = Double(c.0), g = Double(c.1), b = Double(c.2), y = kr * r + (1 - kr - kb) * g + kb * b
+    return [16 + y * 219 / 255, 128 + (b - y) / (2 - 2 * kb) * 224 / 255, 128 + (r - y) / (2 - 2 * kr) * 224 / 255]
+}
+func labelled(_ primaries: CFString, _ transfer: CFString, _ matrix: CFString, _ kr: Double, _ kb: Double) -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &made)
+    let b = made!
+    for (key, value) in [(kCVImageBufferColorPrimariesKey, primaries), (kCVImageBufferTransferFunctionKey, transfer), (kCVImageBufferYCbCrMatrixKey, matrix)] { CVBufferSetAttachment(b, key, value, .shouldPropagate) }
+    CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
+    let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)!.assumingMemoryBound(to: UInt8.self), c = CVPixelBufferGetBaseAddressOfPlane(b, 1)!.assumingMemoryBound(to: UInt8.self)
+    let yr = CVPixelBufferGetBytesPerRowOfPlane(b, 0), cr = CVPixelBufferGetBytesPerRowOfPlane(b, 1), values = shades.map { video($0, kr, kb).map { UInt8($0.rounded()) } }
+    for j in 0..<1080 { for i in 0..<1920 { y[j * yr + i] = values[i / 240][0] } }
+    for j in 0..<540 { for i in 0..<960 { c[j * cr + i * 2] = values[i / 120][1]; c[j * cr + i * 2 + 1] = values[i / 120][2] } }
+    return b
+}
+func checkColours() -> Bool {
+    let p709 = kCVImageBufferColorPrimaries_ITU_R_709_2, m709 = kCVImageBufferYCbCrMatrix_ITU_R_709_2, t709 = kCVImageBufferTransferFunction_ITU_R_709_2
+    let photo = composed(drawn(1920, 1080) { c in for (i, s) in shades.enumerated() { fill(c, s.0, s.1, s.2, i * 240, 0, 240, 1080) } })
+    let kinds: [(String, CVPixelBuffer, Double)] = [ // and how many levels it may be off
+        ("a photo", photo, 2),
+        ("a screen", labelled(p709, kCVImageBufferTransferFunction_sRGB, m709, 0.2126, 0.0722), 2),
+        ("an HD video", labelled(p709, t709, m709, 0.2126, 0.0722), 2),
+        ("a small video, BT.601", labelled(kCVImageBufferColorPrimaries_SMPTE_C, t709, kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114), .infinity), // only shown
+        ("a phone video, BT.2020 HLG", labelled(kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593), .infinity),
+    ]
+    var good = true
+    for (i, (name, picture, limit)) in kinds.enumerated() {
+        let p = throughTheStream(picture, "colours-\(i)", port: 8640 + UInt16(i) * 5, seconds: 1).first
+        let got = (0..<8).map { k in [mean(p.y, p.w, (k * 240 + 60) * p.w / 1920, p.h / 3, 100, 100), mean(p.cb, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50), mean(p.cr, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50)] }
+        let off = zip(shades, got).map { s, g in zip(video(s, 0.2126, 0.0722), g).map { abs($0 - $1) }.max()! }.max()!
+        if off > limit { good = false }
+        line("\(off > limit ? "FAIL" : limit == .infinity ? "note" : "ok") \(name): at most \(f(off)) off. Got \(got.map { $0.map { f($0, 0) }.joined(separator: ",") }.joined(separator: " "))")
+    }
+    line("right by BT.709: \(shades.map { video($0, 0.2126, 0.0722).map { f($0, 0) }.joined(separator: ",") }.joined(separator: " "))")
+    return good
+}
+let coloursAreRight = checkColours()
+if CommandLine.arguments.dropFirst().first == "colours" { exit(coloursAreRight ? 0 : 1) }
 
 // 1. Scaling. An edge between two greys, from a photo that is larger than the TV, exactly right, and smaller.
 for (what, w, h) in [("shrunk from 6000x3375", 6000, 3375), ("not scaled", 3840, 2160), ("enlarged from 1920x1080", 1920, 1080), ("enlarged from 1200x675", 1200, 675)] {
