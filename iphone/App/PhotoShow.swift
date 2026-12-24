@@ -56,6 +56,7 @@ final class PhotoShow: ObservableObject {
         showID += 1
         loading.values.forEach { $0.cancel() }
         loading = [:]; loaded = [:]; failed = []; sources = []; part = nil; whole = nil; count = 0; index = 0; at = 0; step = 1
+        changed = .distantPast; before = .distantPast
     }
 
     /// Photo `i` now covers most of the phone's screen.
@@ -131,7 +132,7 @@ final class PhotoShow: ObservableObject {
         let tv = report["lg"] == nil ? "Browser" : "LG", place = SafariShow.state
         if let still = report["still"] {
             if trouble?.hasPrefix("The TV") == true { trouble = nil } // photos need no video
-            let swipe = report["id"].flatMap { UInt32(exactly: $0) }.flatMap { sent.removeValue(forKey: $0) }
+            let swipe = report["id"].flatMap { UInt32(exactly: $0) }.flatMap { sent.removeValue(forKey: $0) }.flatMap { $0 == .distantPast ? nil : $0 } // the first one came without a swipe
             notes.add("\(tv): photo up in \(Int(still)) ms\(swipe.map { ", \(Self.ms($0, Date())) ms after the swipe" } ?? ""), \(place)")
         }
         if let hidden = report["hidden"] {

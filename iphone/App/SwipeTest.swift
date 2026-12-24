@@ -25,7 +25,15 @@ enum SwipeTest {
             await slide(pages, from: 1, to: Double(files.count - 1), Double(files.count - 2) * 0.25)
             pages.delegate?.scrollViewDidEndDecelerating?(pages)
             await pause(3)
-            show.notes.add("Swipe test: done, phone at photo \(show.index + 1)")
+            show.notes.add("Swipe test: done, phone at photo \(show.index + 1). Holding it and going back to photo 9")
+            show.hold()
+            await slide(pages, from: Double(files.count - 1), to: 8, 0.75)
+            pages.delegate?.scrollViewDidEndDecelerating?(pages)
+            await pause(4)
+            show.notes.add("Swipe test: letting go at photo \(show.index + 1)")
+            show.letGo()
+            await pause(2)
+            show.hold() // the test goes on in Safari
         }
     }
 

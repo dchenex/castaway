@@ -23,7 +23,7 @@ hand build-sim/red.png; node Tests/simulator.js watch A
 sleep 120; hand build-sim/blue.png; node Tests/simulator.js watch C
 xcrun simctl terminate "$PHONE" "$ID"; rm -rf build-sim/photos; mkdir build-sim/photos; node Tests/simulator.js photos build-sim/photos
 SIMCTL_CHILD_CASTAWAY_SWIPE="$PWD/build-sim/photos" xcrun simctl launch "$PHONE" "$ID"
-SWIPED=0; node Tests/simulator.js swipe || SWIPED=1
+SWIPED=0; node Tests/simulator.js swipe "$PHONE" || SWIPED=1
 xcrun simctl io "$PHONE" screenshot build-sim/swiped.png >/dev/null
 echo "Notes the app took:"; cat "$(xcrun simctl get_app_container "$PHONE" "$ID" data)/Documents/notes.txt"
 [ $SWIPED = 0 ] || { echo "FAILED: swiping"; exit 1; }

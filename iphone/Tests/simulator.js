@@ -1,4 +1,4 @@
-const { chromium } = require('playwright'), fs = require('fs'), assert = require('assert');
+const { chromium } = require('playwright'), fs = require('fs'), { execFileSync } = require('child_process'), assert = require('assert');
 const [what, one, two] = process.argv.slice(2);
 const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600', '#060', '#006', '#660', '#606'];
 (async () => {
@@ -32,7 +32,7 @@ const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600',
         window.shown = []; const still = document.getElementById('still'), c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
         const known = colours.map((s) => [1, 2, 3].map((i) => parseInt(s[i], 16) * 17));
         still.addEventListener('load', () => {
-          g.drawImage(still, still.naturalWidth / 2, still.naturalHeight / 2, 1, 1, 0, 0, 1, 1); const p = g.getImageData(0, 0, 1, 1).data;
+          g.drawImage(still, still.naturalWidth / 2, still.naturalHeight * 0.4, 1, 1, 0, 0, 1, 1); const p = g.getImageData(0, 0, 1, 1).data;
           shown.push({ photo: known.findIndex((k) => k.every((v, i) => Math.abs(v - p[i]) < 20)) + 1, wide: still.naturalWidth, at: Date.now() });
         });
       }, colours);
@@ -45,7 +45,27 @@ const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600',
       assert(photos.every((p, i) => !i || p >= photos[i - 1]), 'the TV must never go back');
       assert(three.at - all.find((s) => s.photo === 2).at > 3000, 'the TV must change halfway through a swipe, not after it');
       assert(new Set(photos).size >= 8, 'the TV must follow a fast swipe, not only its end');
-      return console.log('Swiping PASS');
+      console.log('Swiping PASS');
+      // Holding: the app holds photo 12, goes back to photo 9, lets go 4 seconds later, and holds photo 9 after 2 more.
+      const last = async () => (await seen()).at(-1), until = async (photo, why) => {
+        for (const from = Date.now(); ; await page.waitForTimeout(100)) {
+          const now = await last(); if (now.photo === photo && now.wide === 1920) return now;
+          assert(Date.now() - from < 15000, `${why}: the TV shows ${now.photo}`);
+        }
+      };
+      await until(9, 'letting go must show photo 9'); const later = (await seen()).slice(all.length);
+      assert(later.every((s) => s.photo === 12 || s.photo === 9), `nothing else may show while photo 12 is held, not ${later.map((s) => s.photo)}`);
+      assert(later.find((s) => s.photo === 9).at - all.at(-1).at > 6000, 'photo 12 must stay while it is held');
+      console.log('Holding in the app PASS');
+      const post = (path, ...more) => execFileSync('curl', ['-sf', '-m', '10', '-X', 'POST', '-H', 'Origin: null', ...more, 'http://127.0.0.1:47813' + path], { encoding: 'utf8' });
+      const hold = (body) => post('/hold', '-H', 'X-Seq: 0', '--data-binary', body), photo = (file) => post('/photo?step=2', '-H', `X-Seq: ${Date.now()}`, '--data-binary', '@' + file);
+      const stays = async (photo, why) => { const from = (await seen()).length; await page.waitForTimeout(4000); const after = (await seen()).slice(from); assert(after.every((s) => s.photo === photo) && (await last()).photo === photo, `${why}: the TV showed ${after.map((s) => s.photo)}`); };
+      await page.waitForTimeout(4000); execFileSync('xcrun', ['simctl', 'openurl', one, 'https://example.com']); await page.waitForTimeout(5000);
+      photo('build-sim/red.png'); await stays(9, "Safari's photo must not replace one held in the app");
+      assert.equal(hold(''), 'held', 'Safari must know about it'); hold('off'); await until(1, "letting go in Safari must show Safari's red photo");
+      assert.equal(hold('on'), 'held', 'holding in Safari'); photo('build-sim/blue.png'); await stays(1, "the red photo must stay while it is held");
+      hold('off'); await until(3, 'letting go must show the blue photo');
+      return console.log('Holding in Safari PASS');
     }
     let seen;
     while (Date.now() - from < 70000) {
