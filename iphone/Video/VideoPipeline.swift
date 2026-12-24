@@ -21,6 +21,7 @@ final class VideoPipeline {
     private let muxLock = NSLock()
     private let muxer = FMP4Writer()
     private var parameters: FMP4Writer.Parameters?
+    private var wait = 0.0
 
     private var last: (image: CVPixelBuffer, orientation: CGImagePropertyOrientation)?
     private var lastTime = CMTime.zero
@@ -60,6 +61,9 @@ final class VideoPipeline {
     /// The size being sent, or nil when nothing is.
     var sentSize: (width: Int, height: Int)? { queue.sync { encoder == nil || paused ? nil : encoderSize } }
 
+    /// How many seconds the latest complete picture took from its capture until it was compressed.
+    var keyWait: Double { muxLock.lock(); defer { muxLock.unlock() }; return wait }
+
     func requestKeyFrame() { queue.async { self.needsKey = true } }
 
     func streamTime(_ seconds: Double) -> Double? {
@@ -76,7 +80,14 @@ final class VideoPipeline {
             last = (image, orientation)
             guard now || (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
             encode(image, orientation, time)
+            if whole { queue.async { self.flush() } }
         }
+    }
+
+    /// Makes the encoder hand over what it holds. Some keep several pictures to plan ahead, and while the picture
+    /// is still, only five a second push them out, so a new photo would come seconds late.
+    private func flush() {
+        if let encoder { VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid) }
     }
 
     /// While paused, late pictures are ignored and the last one is no longer repeated.
@@ -95,6 +106,7 @@ final class VideoPipeline {
         let now = CMClockGetTime(CMClockGetHostTimeClock())
         guard let last, (now - lastTime).seconds > 0.15 else { return }
         encode(last.image, last.orientation, now)
+        flush()
     }
 
     private func encode(_ image: CVPixelBuffer, _ orientation: CGImagePropertyOrientation, _ time: CMTime) {
@@ -196,6 +208,7 @@ final class VideoPipeline {
         let isKey = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
 
         muxLock.lock(); defer { muxLock.unlock() }
+        if isKey { wait = (CMClockGetTime(CMClockGetHostTimeClock()) - sample.presentationTimeStamp).seconds }
         if isKey, let sps = parameterSet(format, 0), let pps = parameterSet(format, 1), sps.count > 3 {
             let size = CMVideoFormatDescriptionGetDimensions(format)
             let now = FMP4Writer.Parameters(sps: sps, pps: pps, width: Int(size.width), height: Int(size.height))
