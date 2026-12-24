@@ -34,6 +34,7 @@ final class VideoPipeline {
     private var rotator: VTPixelRotationSession?
     private var scaledPool: Pool?, rotatedPool: Pool?
     private var framer: VTPixelTransferSession?, framedPool: Pool?
+    private var converter: VTPixelTransferSession?, plainPool: Pool?
 
     /// `framed` adds black bars, so that every picture has a TV's own shape and no TV can stretch it. That takes more memory.
     init(server: StreamServer, quality: Quality = .phone, framed: Bool = false) {
@@ -45,6 +46,8 @@ final class VideoPipeline {
         }
         VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &scaler)
         VTPixelRotationSessionCreate(kCFAllocatorDefault, &rotator)
+        VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &converter)
+        if let converter { VTSessionSetProperty(converter, key: kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2) }
         // iOS sends nothing while the screen is still. Repeat the last picture so the TV
         // never runs dry and a TV that has just joined gets something to show.
         let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -115,7 +118,7 @@ final class VideoPipeline {
     }
 
     private func encode(_ image: CVPixelBuffer, _ orientation: CGImagePropertyOrientation, _ time: CMTime) {
-        guard server.viewerCount > 0, time > lastTime, let picture = prepare(image, orientation).flatMap(frame) else { return }
+        guard server.viewerCount > 0, time > lastTime, let picture = prepare(image, orientation).flatMap(frame).flatMap(plain) else { return }
         let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
         if encoder == nil || encoderSize != (width, height) { openEncoder(width, height) }
         guard let encoder else { return }
@@ -182,6 +185,25 @@ final class VideoPipeline {
         if framedPool?.matches(size.0, size.1) != true { framedPool = Pool(size.0, size.1) }
         guard let out = framedPool?.next() else { return nil }
         return VTPixelTransferSessionTransferImage(framer, from: picture, to: out) == noErr ? out : nil
+    }
+
+    /// The picture as every TV expects video: limited range and BT.709. Left to itself, an encoder given RGB picks the range and the
+    /// labels, and a TV that guesses them wrong shows the picture too bright.
+    private func plain(_ picture: CVPixelBuffer) -> CVPixelBuffer? {
+        var out = picture
+        if CVPixelBufferGetPixelFormatType(picture) != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange {
+            let w = CVPixelBufferGetWidth(picture), h = CVPixelBufferGetHeight(picture)
+            if plainPool?.matches(w, h) != true { plainPool = Pool(w, h) }
+            guard let converter, let made = plainPool?.next() else { return nil }
+            CVBufferSetAttachment(made, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+            guard VTPixelTransferSessionTransferImage(converter, from: picture, to: made) == noErr else { return nil }
+            out = made
+        }
+        // sRGB is what screens and photos use, but video has no common word for it. TVs show it right as BT.709, unconverted.
+        if CVBufferCopyAttachment(out, kCVImageBufferTransferFunctionKey, nil) as? String == kCVImageBufferTransferFunction_sRGB as String {
+            CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        }
+        return out
     }
 
     // MARK: Compression
