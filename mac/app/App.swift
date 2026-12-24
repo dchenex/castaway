@@ -142,6 +142,13 @@ struct FollowView: View {
                     else if let photo = photos.photo { Image(decorative: photo.image, scale: 1).resizable().scaledToFit() }
                 }
                 .aspectRatio(16 / 9, contentMode: .fit).frame(width: 240).clipShape(RoundedRectangle(cornerRadius: 6))
+                if let t = photos.timing, let onTV = t.onTV {
+                    let seconds = { (n: Double) in String(format: "%.1f s", max(0, n)) }
+                    Text("Last photo: on the TV after \(seconds(onTV))\(t.sharp.map { ", sharp after " + seconds($0) } ?? "").\n"
+                        + "\(t.ahead ? "Loaded ahead" : "Not loaded ahead"). Google \(seconds(t.arrived)), Mac \(seconds(t.drawn)), TV \(seconds(onTV - t.arrived - t.drawn))"
+                        + "\(t.behind.map { ", video behind by " + seconds($0) } ?? "").")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
             } else {
                 Text("Open photos.google.com in your browser. The first time, add the extension:").fixedSize(horizontal: false, vertical: true)
                 if BrowserExtension.zen != nil && !chrome {

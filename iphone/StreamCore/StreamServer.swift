@@ -14,7 +14,7 @@ private let sendFlags = Int32(MSG_NOSIGNAL)
 /// `GET /` or `/1234` returns the page. `GET /app` returns the app for Android TVs, if there is one. `GET /stream?code=1234` never ends: it is a run of packets,
 /// each one type byte, a 4-byte length, then the data.
 final class StreamServer {
-    enum Packet: UInt8 { case codec = 1, setup, video, audio, ping }
+    enum Packet: UInt8 { case codec = 1, setup, video, audio, ping, still }
     struct SocketError: Error { let step: String, code: Int32 }
 
     private static let maxConnections = 24, maxViewers = 4
@@ -33,6 +33,9 @@ final class StreamServer {
 
     /// The Android TV app, for installing from this server. Set it before `start`.
     var tvApp: Data?
+
+    /// Called with what a TV reports about itself: how many milliseconds something took it.
+    var onReport: ([String: Double]) -> Void = { _ in }
 
     /// Called when a TV needs a complete picture to start from.
     var onNeedsKeyFrame: () -> Void = {}
@@ -120,6 +123,18 @@ final class StreamServer {
         }
     }
 
+    /// A small copy of a new picture, shown over the video until the video has caught up with it. It overtakes whatever
+    /// is still waiting to be sent. Without an image, tells at what stream time the video shows picture `id`.
+    func sendStill(_ image: Data, id: UInt32, time: Double) {
+        let packet = Self.pack(.still, u32(id) + u64(time.bitPattern) + image)
+        lock.lock(); let all = Array(viewers.values); lock.unlock()
+        for v in all {
+            v.ready.lock()
+            v.queue.insert(packet, at: image.isEmpty ? v.queue.count : 0); v.backlog += packet.count; v.ready.signal()
+            v.ready.unlock()
+        }
+    }
+
     private static func pack(_ type: Packet, _ body: Data) -> Data { Data([type.rawValue]) + u32(UInt32(body.count)) + body }
 
     // MARK: Requests
@@ -152,7 +167,19 @@ final class StreamServer {
         guard let target = readTarget(fd) else { return reply(fd, "400 Bad Request") }
         let parts = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         let path = String(parts[0])
-        if path == "/stream" { return stream(fd, query: parts.count > 1 ? String(parts[1]) : "") }
+        let fields = parts.count > 1 ? parts[1].split(separator: "&").map(String.init) : []
+        if path == "/stream" { return stream(fd, fields) }
+        if path == "/report" {
+            lock.lock(); let refusal = refusal(fields); lock.unlock()
+            if let refusal { return reply(fd, refusal) }
+            var report: [String: Double] = [:]
+            for field in fields {
+                let pair = field.split(separator: "=")
+                if pair.count == 2, pair[0] != "code", let value = Double(pair[1]), value.isFinite { report[String(pair[0])] = value }
+            }
+            onReport(report)
+            return reply(fd, "204 No Content")
+        }
         if path == "/" || path.dropFirst().allSatisfy(\.isNumber) { return reply(fd, "200 OK", page) }
         if path == "/app", let tvApp {
             return reply(fd, "200 OK", tvApp, type: "application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename=\"Castaway.apk\"")
@@ -160,19 +187,21 @@ final class StreamServer {
         reply(fd, "404 Not Found")
     }
 
-    private func stream(_ fd: Int32, query: String) {
+    /// Why a request may not go on, if so. Hold `lock`.
+    private func refusal(_ fields: [String]) -> String? {
+        if Date() < lockedUntil { return "429 Too Many Requests" }
+        if fields.contains("code=\(code)") { wrongCodes = 0; return nil }
+        wrongCodes += 1
+        if wrongCodes >= 5 { wrongCodes = 0; lockedUntil = Date().addingTimeInterval(30) } // stops code guessing
+        return "403 Forbidden"
+    }
+
+    private func stream(_ fd: Int32, _ fields: [String]) {
         let viewer = Viewer(), key = ObjectIdentifier(viewer)
-        let fields = query.split(separator: "&")
         if fields.contains("max=2160") { viewer.maxHeight = 2160 }
         lock.lock()
-        var refusal: String?
-        if Date() < lockedUntil { refusal = "429 Too Many Requests" }
-        else if !fields.contains("code=\(code)") {
-            refusal = "403 Forbidden"
-            wrongCodes += 1
-            if wrongCodes >= 5 { wrongCodes = 0; lockedUntil = Date().addingTimeInterval(30) } // stops code guessing
-        } else if viewers.count >= Self.maxViewers { refusal = "503 Service Unavailable" }
-        else { wrongCodes = 0; viewers[key] = viewer }
+        var refusal = refusal(fields)
+        if refusal == nil { if viewers.count >= Self.maxViewers { refusal = "503 Service Unavailable" } else { viewers[key] = viewer } }
         lock.unlock()
         if let refusal { return reply(fd, refusal) }
         defer { lock.lock(); viewers[key] = nil; lock.unlock() }

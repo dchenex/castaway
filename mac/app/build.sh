@@ -18,9 +18,9 @@ for job in $(jobs -p); do wait "$job"; done
 lipo -create build/app-arm64 build/app-x86_64 -output "$APP/Contents/MacOS/WiFiScreenShare"
 cp Info.plist "$APP/Contents/"; plutil -replace CFBundleVersion -string "${BUILD:-0}" "$APP/Contents/Info.plist"
 cp icon.icns "$CORE/StreamCore/tv.html" "$APP/Contents/Resources/"; mkdir "$APP/Contents/Resources/extension"
-cp -R ../extension/{manifest.json,background.js,read.js,watch.js,icons} "$APP/Contents/Resources/extension/"
-mkdir build/firefox; cp -R ../extension/{background.js,read.js,watch.js,icons} build/firefox/; cp ../extension/manifest-firefox.json build/firefox/manifest.json
-(cd build/firefox && zip -qrX "../photos.xpi" manifest.json background.js read.js watch.js icons); cp build/photos.xpi "$APP/Contents/Resources/"
+cp -R ../extension/{manifest.json,*.js,details.html,icons} "$APP/Contents/Resources/extension/"
+mkdir build/firefox; cp -R ../extension/{*.js,details.html,icons} build/firefox/; cp ../extension/manifest-firefox.json build/firefox/manifest.json
+(cd build/firefox && zip -qrX "../photos.xpi" .); cp build/photos.xpi "$APP/Contents/Resources/"
 # The app for Android TVs and projectors, which they download from this one at /app. It is kept built
 # in the repository, so that building for the Mac needs no Android tools.
 cp ../../projector/Castaway.apk "$APP/Contents/Resources/projector.apk"

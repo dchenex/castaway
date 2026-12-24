@@ -6,7 +6,7 @@ import ImageIO
 let server = StreamServer(page: try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), code: "4821", maxBacklog: 16_000_000)
 let photoTest = CommandLine.arguments.last == "photo" // a portrait-stored camera file that must be turned
 let sharp = CommandLine.arguments.count > 2 // a Mac screen at full size instead of a turning phone
-let video = VideoPipeline(server: server, quality: sharp ? .sharp : .phone)
+let video = VideoPipeline(server: server, quality: sharp ? .sharp : .phone, framed: sharp)
 server.onNeedsKeyFrame = { video.requestKeyFrame() }
 print("port", try! server.start(first: photoTest ? 8600 : sharp ? 8500 : 8400)); fflush(stdout)
 

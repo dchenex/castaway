@@ -6,6 +6,7 @@ const [bin, page, a, b, shots] = process.argv.slice(2);
 const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode); r.destroy(); }).on('error', no));
 (async () => {
   const srv = spawn(bin, [page, a, b], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let said = ''; srv.stdout.on('data', (d) => { said += d; });
   const port = +(await new Promise((r) => srv.stdout.once('data', (d) => r(String(d))))).split(' ')[1];
   const base = `http://127.0.0.1:${port}`, browser = await chromium.launch();
   try {
@@ -21,6 +22,7 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     });
     await tv.click('#begin');
     await tv.waitForFunction(() => document.getElementById('panel').className === 'off', null, { timeout: 10000 });
+    await tv.evaluate(() => { window.covered = []; let was = 0; setInterval(() => { const on = document.getElementById('still').style.display === 'block'; if (on && !was) was = Date.now(); if (!on && was) { covered.push(Date.now() - was); was = 0; } }, 20); });
     const sizes = new Set(); let worst = 0, frames = [], loud = 0;
     for (let i = 0; i < 36; i++) {
       await tv.waitForTimeout(500);
@@ -37,6 +39,9 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     console.log({ sizes: [...sizes], worstDelaySeconds: worst.toFixed(2), toneHeard: `${loud}/36`, frames: frames.at(-1), errors });
     assert(sizes.has('498x1080') && sizes.has('1920x886'), 'both orientations must play');
     assert(worst < 1.5, 'must stay near live'); assert(loud > 24, 'tone must be heard'); assert(frames.at(-1) > 200); assert.deepEqual(errors, []);
+    const covered = await tv.evaluate(() => window.covered); console.log('a small copy covered the video for', covered, said.match(/report.*/g));
+    assert(covered.length >= 2 && covered.every((ms) => ms > 2300 && ms < 4200), 'the small copy must stay until the video has caught up');
+    assert(/still/.test(said) && /sharp/.test(said), 'the TV must report both');
     // The device falls asleep and wakes up: the TV must notice, wait, and carry on by itself.
     const panel = (off) => tv.waitForFunction((off) => (document.getElementById('panel').className === 'off') === off, off, { timeout: 25000 });
     srv.kill('SIGSTOP'); await panel(false); srv.kill('SIGCONT'); await panel(true); console.log('reconnected by itself');

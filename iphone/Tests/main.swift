@@ -45,6 +45,9 @@ let clips = [load(args[2], 498, 1080), load(args[3], 1920, 886)]
 let server = StreamServer(page: try! Data(contentsOf: URL(fileURLWithPath: args[1])), code: "4821")
 let lock = NSLock(); var wantKey = false
 server.onNeedsKeyFrame = { lock.lock(); wantKey = true; lock.unlock() }
+// A small copy of a new photo, two and a half seconds before the video has it.
+let copy = ProcessInfo.processInfo.environment["STILL"].map { try! Data(contentsOf: URL(fileURLWithPath: $0)) }
+server.onReport = { print("report", $0); fflush(stdout) }
 print("port", try! server.start(first: 8300)); fflush(stdout)
 
 let mux = FMP4Writer(), began = Date()
@@ -65,6 +68,10 @@ while Date().timeIntervalSince(began) < 60 {
             if f.key { server.setVideo(c.p) }
             server.sendVideo(mux.fragment(frame: f.data, time: now(), isKey: f.key), isKey: f.key)
         }
+    }
+    if let copy, server.viewerCount > 0 {
+        if tick % 240 == 150 { server.sendStill(copy, id: UInt32(tick), time: .infinity) }
+        if tick % 240 == 225, let time = mux.streamTime(now()) { server.sendStill(Data(), id: UInt32(tick - 75), time: time) }
     }
     while audioAt < now() { // 1024-sample big-endian blocks, as iOS sends
         var raw = [UInt8]()

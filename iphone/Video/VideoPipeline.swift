@@ -32,10 +32,16 @@ final class VideoPipeline {
     private var scaler: VTPixelTransferSession?
     private var rotator: VTPixelRotationSession?
     private var scaledPool: Pool?, rotatedPool: Pool?
+    private var framer: VTPixelTransferSession?, framedPool: Pool?
 
-    init(server: StreamServer, quality: Quality = .phone) {
+    /// `framed` adds black bars, so that every picture has a TV's own shape and no TV can stretch it. That takes more memory.
+    init(server: StreamServer, quality: Quality = .phone, framed: Bool = false) {
         self.server = server
         self.quality = quality
+        if framed {
+            VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &framer)
+            if let framer { VTSessionSetProperty(framer, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Letterbox) }
+        }
         VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &scaler)
         VTPixelRotationSessionCreate(kCFAllocatorDefault, &rotator)
         // iOS sends nothing while the screen is still. Repeat the last picture so the TV
@@ -61,11 +67,12 @@ final class VideoPipeline {
         return muxer.streamTime(seconds)
     }
 
-    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime) {
+    /// `now` skips the wait that keeps to the frame rate, for a picture that just changed.
+    func capture(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: CMTime, now: Bool = false) {
         queue.sync {
             guard !paused else { return }
             last = (image, orientation)
-            guard (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
+            guard now || (time - lastTime).seconds >= 0.9 / Double(quality.fps) else { return }
             encode(image, orientation, time)
         }
     }
@@ -89,7 +96,7 @@ final class VideoPipeline {
     }
 
     private func encode(_ image: CVPixelBuffer, _ orientation: CGImagePropertyOrientation, _ time: CMTime) {
-        guard server.viewerCount > 0, time > lastTime, let picture = prepare(image, orientation) else { return }
+        guard server.viewerCount > 0, time > lastTime, let picture = prepare(image, orientation).flatMap(frame) else { return }
         let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
         if encoder == nil || encoderSize != (width, height) { openEncoder(width, height) }
         guard let encoder else { return }
@@ -134,6 +141,20 @@ final class VideoPipeline {
         guard let rotator, let out = rotatedPool?.next() else { return nil }
         VTSessionSetProperty(rotator, key: kVTPixelRotationPropertyKey_Rotation, value: rotation)
         return VTPixelRotationSessionRotateImage(rotator, picture, out) == noErr ? out : nil
+    }
+
+    /// Puts the picture, pixel for pixel, in the middle of the smallest black 16:9 one that holds it.
+    private func frame(_ picture: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let framer else { return picture }
+        let w = CVPixelBufferGetWidth(picture), h = CVPixelBufferGetHeight(picture)
+        func even(_ n: Int) -> Int { (n + 1) & ~1 }
+        let fw = max(w, even((h * 16 + 8) / 9)), fh = max(h, even((w * 9 + 15) / 16))
+        // One side stays as it is; the other grows. Shapes this close to 16:9 already are left alone.
+        let size = w * 9 > h * 16 ? (w, fh) : (fw, h)
+        guard size.0 - w > 2 || size.1 - h > 2 else { return picture }
+        if framedPool?.matches(size.0, size.1) != true { framedPool = Pool(size.0, size.1) }
+        guard let out = framedPool?.next() else { return nil }
+        return VTPixelTransferSessionTransferImage(framer, from: picture, to: out) == noErr ? out : nil
     }
 
     // MARK: Compression

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Castaway: Google Photos",
-  "version": "0.12",
+  "version": "0.13",
   "description": "Shows the photo you have open in Google Photos on your TV, through the Castaway app on this Mac.",
   "icons": {
     "16": "icons/16.png",
@@ -23,15 +23,34 @@
         "watch.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://youtube.googleapis.com/embed/*"
+      ],
+      "js": [
+        "player.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
     }
   ],
   "host_permissions": [
     "https://photos.google.com/*",
     "https://*.googleusercontent.com/*",
     "https://*.usercontent.google.com/*",
+    "https://*.googlevideo.com/*",
     "http://127.0.0.1/*"
   ],
   "permissions": [
     "storage"
-  ]
+  ],
+  "action": {
+    "default_popup": "details.html",
+    "default_title": "Castaway",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  }
 }
