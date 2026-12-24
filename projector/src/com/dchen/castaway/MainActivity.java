@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.List;
@@ -29,15 +30,16 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private SharedPreferences saved;
     private FrameLayout root;
     private SurfaceView screen;
+    private Pictures pictures;
     private View cover;
     private LinearLayout panel, choices;
     private TextView message, detail, digits, note;
 
     private Player player;
     private Thread search;
-    private boolean hasSurface, described;
+    private boolean hasSurface, described, hasPhoto;
     private String address, code, typed = "";
-    private int pictureWidth, pictureHeight;
+    private int pictureWidth, pictureHeight, photoWidth, photoHeight;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -45,10 +47,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         address = saved.getString("address", null);
         code = saved.getString("code", null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        useSharpestMode(this);
+        useSharpestMode();
         build();
         openLink(getIntent());
     }
+
+    @Override protected void onDestroy() { pictures.interrupt(); super.onDestroy(); }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -69,8 +73,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** Asks for the largest output the projector accepts, such as 3840 x 2160. */
-    static void useSharpestMode(Activity activity) {
-        Display display = activity.getWindowManager().getDefaultDisplay();
+    private void useSharpestMode() {
+        Display display = getWindowManager().getDefaultDisplay();
         Display.Mode now = display.getMode(), best = now;
         for (Display.Mode mode : display.getSupportedModes()) {
             long size = (long) mode.getPhysicalWidth() * mode.getPhysicalHeight(), top = (long) best.getPhysicalWidth() * best.getPhysicalHeight();
@@ -78,9 +82,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             if (size > top || size == top && closer) best = mode;
         }
         if (best.getModeId() == now.getModeId()) return;
-        WindowManager.LayoutParams window = activity.getWindow().getAttributes();
+        WindowManager.LayoutParams window = getWindow().getAttributes();
         window.preferredDisplayModeId = best.getModeId();
-        activity.getWindow().setAttributes(window);
+        getWindow().setAttributes(window);
     }
 
     // Finding and connecting
@@ -92,6 +96,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void halt() {
         if (search != null) { search.interrupt(); search = null; }
         if (player != null) { player.finish(); player = null; }
+        dropPhoto();
     }
 
     private void begin() {
@@ -100,17 +105,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (address == null) { look(); return; }
         if (code == null) { askForCode(""); return; }
         say("Connecting to your Mac…", address);
-        player = new Player(address, code, screen.getHolder().getSurface(), this);
+        player = new Player(address, code, screen.getHolder().getSurface(), getResources().getDisplayMetrics().widthPixels, this);
         player.start();
     }
 
     private void look() {
         halt();
         say("Looking for your Mac…", "Open Castaway on your Mac. Both need to be on the same Wi-Fi.");
-        LinearLayout row = row();
-        row.addView(button("4K check", this::check));
-        choices.addView(row);
-        row.getChildAt(0).requestFocus();
         Thread me = new Thread("search") {
             @Override public void run() { try {
                 List<String> found = Finder.find(MainActivity.this);
@@ -153,19 +154,39 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         fromPlayer(() -> {
             pictureWidth = width; pictureHeight = height;
             if (!fit()) { ready.run(); return; }
-            cover.setVisibility(View.VISIBLE);
+            if (!hasPhoto) cover.setVisibility(View.VISIBLE);
             main.postDelayed(ready, 100); // a few frames, for the new shape to reach the screen
         });
     }
 
     @Override public void onPicture() {
         fromPlayer(() -> {
-            panel.setVisibility(View.GONE);
+            if (!hasPhoto) panel.setVisibility(View.GONE); // else once the photo is there
             main.postDelayed(() -> cover.setVisibility(View.GONE), 100);
-            if (!described) describe(); // not at every switch between photos and videos
-            described = true;
+            if (!hasPhoto) describeOnce();
         });
     }
+
+    @Override public void onPhoto(int id, byte[] file) {
+        fromPlayer(() -> {
+            hasPhoto = true;
+            pictures.offer(file, id);
+        });
+    }
+
+    private void onDrawn(int id, int width, int height, long took) {
+        photoWidth = width; photoHeight = height;
+        if (player != null) player.report(id, took);
+        panel.setVisibility(View.GONE);
+        describeOnce();
+    }
+
+    @Override public void onVideo() { fromPlayer(this::dropPhoto); }
+
+    private void dropPhoto() { hasPhoto = false; pictures.clear(); }
+
+    /** Not at every switch between photos and videos. */
+    private void describeOnce() { if (!described) describe(); described = true; }
 
     @Override public void onWaiting() {
         fromPlayer(() -> say("Connected to your Mac", "Open a photo in Google Photos on your Mac, or share your screen."));
@@ -174,6 +195,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     /** The Mac may have a new address, so look for it again if it no longer answers. */
     @Override public void onLost() {
         fromPlayer(() -> {
+            dropPhoto();
             say("Waiting for your Mac…", "Open Castaway on your Mac. Both need to be on the same Wi-Fi.");
             String old = address;
             Player lost = player;
@@ -195,6 +217,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         screen.getHolder().addCallback(this);
         root.addView(screen, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) root.post(this::fit); });
+
+        ImageView photo = new ImageView(this);
+        root.addView(photo, new FrameLayout.LayoutParams(-1, -1));
+        pictures = new Pictures(photo, main, this::onDrawn);
+        pictures.start();
 
         cover = new View(this);
         cover.setBackgroundColor(Color.BLACK);
@@ -263,31 +290,26 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         digits.setText(out);
     }
 
-    /** Number keys work too. While something is on screen, OK shows its size, and OK again opens the 4K check. */
+    /** Number keys work too. While something is on screen, OK shows its size. */
     @Override public boolean onKeyDown(int key, KeyEvent event) {
         boolean asking = panel.getVisibility() == View.VISIBLE && digits.getVisibility() == View.VISIBLE;
         if (asking && key >= KeyEvent.KEYCODE_0 && key <= KeyEvent.KEYCODE_9) { type(key - KeyEvent.KEYCODE_0); return true; }
         if (asking && key == KeyEvent.KEYCODE_DEL) { erase(); return true; }
-        if (panel.getVisibility() == View.GONE && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) {
-            if (note.getVisibility() != View.VISIBLE) describe();
-            else if (event.getRepeatCount() == 0) check();
-            return true;
-        }
+        if (panel.getVisibility() == View.GONE && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) { describe(); return true; }
         return super.onKeyDown(key, event);
     }
-
-    private void check() { startActivity(new Intent(this, CheckActivity.class)); }
 
     private final Runnable hideNote = () -> note.setVisibility(View.GONE);
 
     private void describe() {
         Display.Mode mode = getWindowManager().getDefaultDisplay().getMode();
-        String text = "Picture " + pictureWidth + " × " + pictureHeight + ", projector output " + mode.getPhysicalWidth() + " × " + mode.getPhysicalHeight();
+        String what = hasPhoto ? "Photo " + photoWidth + " × " + photoHeight : "Video " + pictureWidth + " × " + pictureHeight;
+        String text = what + ", projector output " + mode.getPhysicalWidth() + " × " + mode.getPhysicalHeight();
         Log.i("Castaway", text);
-        note.setText(text + "\nPress OK now for the 4K check");
+        note.setText(text);
         note.setVisibility(View.VISIBLE);
         main.removeCallbacks(hideNote);
-        main.postDelayed(hideNote, 8000);
+        main.postDelayed(hideNote, 6000);
     }
 
     /** As large as fits without ever changing the picture's shape. Returns whether the size changed. */
