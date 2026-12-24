@@ -29,6 +29,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private SharedPreferences saved;
     private FrameLayout root;
     private SurfaceView screen;
+    private View cover;
     private LinearLayout panel, choices;
     private TextView message, detail, digits, note;
 
@@ -143,12 +144,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         main.post(() -> { if (player != null && player == sender) action.run(); });
     }
 
-    @Override public void onPicture(int width, int height) {
+    /** Covers the old picture while the video layer takes the new one's shape. */
+    @Override public void onSize(int width, int height, Runnable ready) {
         fromPlayer(() -> {
             pictureWidth = width; pictureHeight = height;
-            fit();
+            if (!fit()) { ready.run(); return; }
+            cover.setVisibility(View.VISIBLE);
+            main.postDelayed(ready, 100); // a few frames, for the new shape to reach the screen
+        });
+    }
+
+    @Override public void onPicture() {
+        fromPlayer(() -> {
             panel.setVisibility(View.GONE);
-            Log.i("Castaway", "picture on screen");
+            main.postDelayed(() -> cover.setVisibility(View.GONE), 100);
             if (!described) describe(); // not at every switch between photos and videos
             described = true;
         });
@@ -182,6 +191,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         screen.getHolder().addCallback(this);
         root.addView(screen, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) root.post(this::fit); });
+
+        cover = new View(this);
+        cover.setBackgroundColor(Color.BLACK);
+        cover.setVisibility(View.GONE);
+        root.addView(cover, new FrameLayout.LayoutParams(-1, -1));
 
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -266,14 +280,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         main.postDelayed(hideNote, 6000);
     }
 
-    /** As large as fits, keeping the picture's shape. */
-    private void fit() {
+    /** As large as fits without ever changing the picture's shape. Returns whether the size changed. */
+    private boolean fit() {
         int w = root.getWidth(), h = root.getHeight();
-        if (pictureWidth == 0 || w == 0) return;
+        if (pictureWidth == 0 || w == 0) return false;
         double scale = Math.min((double) w / pictureWidth, (double) h / pictureHeight);
+        int width = (int) Math.round(pictureWidth * scale), height = (int) Math.round(pictureHeight * scale);
+        if (screen.getWidth() == width && screen.getHeight() == height) return false;
         ViewGroup.LayoutParams size = screen.getLayoutParams();
-        size.width = (int) Math.round(pictureWidth * scale); size.height = (int) Math.round(pictureHeight * scale);
+        size.width = width; size.height = height;
         screen.setLayoutParams(size);
+        return true;
     }
 
     private TextView text(int size) {

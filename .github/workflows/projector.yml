@@ -43,7 +43,7 @@ jobs:
       - name: Use the app like a person would
         run: |
           cd projector
-          build/feed ../iphone/StreamCore/tv.html Tests/photo.h264 build/Castaway.apk Tests/video.h264 > build/feed.log & echo $! > build/feed.pid
+          build/feed ../iphone/StreamCore/tv.html Tests/photo.h264 build/Castaway.apk Tests/video.h264 Tests/portrait.h264 > build/feed.log & echo $! > build/feed.pid
           sleep 2; Tests/emulator.sh
       - uses: actions/upload-artifact@v4
         if: always()

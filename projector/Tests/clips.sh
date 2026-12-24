@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes the two test clips again: photo.h264 (a 4K still, see check.py) and video.h264 (1080p). Needs ffmpeg and Pillow.
+# Makes the three test clips again: photo.h264 (a 4K still, see check.py) and video.h264 (1080p) and
+# portrait.h264 (a red portrait photo). Needs ffmpeg and Pillow.
 set -euo pipefail
 cd "$(dirname "$0")"; T=$(mktemp -d)
 python3 - "$T/still.png" <<'P'
@@ -16,3 +17,5 @@ ffmpeg -v error -y -loop 1 -i "$T/still.png" -frames:v 30 -r 15 -vf scale=out_co
   -x264-params slices=1:sliced-threads=0:repeat-headers=1 -f h264 photo.h264
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=1 -c:v libx264 -profile:v main -pix_fmt yuv420p -bf 0 -g 30 -b:v 3M \
   -x264-params slices=1:sliced-threads=0:repeat-headers=1 -f h264 video.h264
+ffmpeg -v error -y -f lavfi -i color=red:size=1216x2160:rate=15:duration=2 -c:v libx264 -profile:v high -pix_fmt yuv420p -bf 0 -g 30 \
+  -x264-params slices=1:sliced-threads=0:repeat-headers=1 -f h264 portrait.h264

@@ -17,6 +17,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Plays the Mac's stream (see StreamServer.swift) with the device's video chip, straight onto the
@@ -24,7 +26,9 @@ import java.util.Arrays;
  */
 final class Player extends Thread {
     interface Listener {
-        void onPicture(int width, int height);
+        /** Called before the first picture of a new size. The player waits for `ready`, so nothing is ever drawn stretched. */
+        void onSize(int width, int height, Runnable ready);
+        void onPicture();
         void onWaiting();
         void onLost();
         void onWrongCode();
@@ -181,16 +185,20 @@ final class Player extends Thread {
                     boolean crop = f.containsKey("crop-right") && f.containsKey("crop-bottom");
                     width = crop ? f.getInteger("crop-right") - f.getInteger("crop-left") + 1 : f.getInteger(MediaFormat.KEY_WIDTH);
                     height = crop ? f.getInteger("crop-bottom") - f.getInteger("crop-top") + 1 : f.getInteger(MediaFormat.KEY_HEIGHT);
-                    Log.i(TAG, "decoded size " + width + "x" + height);
+                    CountDownLatch ready = new CountDownLatch(1);
+                    listener.onSize(width, height, ready::countDown);
+                    if (!ready.await(2, TimeUnit.SECONDS)) Log.w(TAG, "the screen did not get ready");
                 } else if (slot >= 0) {
                     codec.releaseOutputBuffer(slot, true); // a buffer drawn on the screen may report size 0
                     if (!shown) {
                         shown = true;
                         Log.i(TAG, "showing " + width + "x" + height);
-                        listener.onPicture(width, height);
+                        listener.onPicture();
                     }
                 }
             }
+        } catch (InterruptedException e) {
+            // closing
         } catch (IllegalStateException e) {
             if (!currentThread().isInterrupted()) { Log.w(TAG, "decoder failed: " + e); broken = true; }
         }

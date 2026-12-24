@@ -24,21 +24,21 @@ import Foundation
     }
 
     static func main() throws {
-        let args = CommandLine.arguments // page, 4K H.264, TV app, 1080p H.264
-        let photo = try load(args[2], 3840, 2160), movie = try load(args[4], 1920, 1080)
+        let args = CommandLine.arguments // page, 4K H.264, TV app, 1080p H.264, portrait H.264
+        let photo = try load(args[2], 3840, 2160), movie = try load(args[4], 1920, 1080), portrait = try load(args[5], 1216, 2160)
         let server = StreamServer(page: try Data(contentsOf: URL(fileURLWithPath: args[1])), code: "4821", maxBacklog: 16_000_000)
         server.tvApp = try Data(contentsOf: URL(fileURLWithPath: args[3]))
         let lock = NSLock(); var restart = false
         server.onNeedsKeyFrame = { lock.lock(); restart = true; lock.unlock() }
         print("port", try server.start()); fflush(stdout)
-        let mux = FMP4Writer(); var at = 0, phase = 0.0, playing = false
+        let mux = FMP4Writer(); var at = 0, phase = 0.0, playing = ""
         while true {
             Thread.sleep(forTimeInterval: 0.15) // as often as the Mac repeats a still picture
             guard server.viewerCount > 0 else { continue }
             lock.lock(); if restart { at = 0; restart = false }; lock.unlock()
-            let play = FileManager.default.fileExists(atPath: "build/play-video") // as when a video is opened after a photo
+            let play = (try? String(contentsOfFile: "build/play", encoding: .utf8)) ?? "" // what emulator.sh asks for
             if play != playing { playing = play; at = 0 }
-            let clip = playing ? movie : photo
+            let clip = play == "video" ? movie : play == "portrait" ? portrait : photo
             let frame = clip.frames[at % clip.frames.count]; at += 1
             if frame.key { server.setVideo(clip.p) }
             let now = ProcessInfo.processInfo.systemUptime
