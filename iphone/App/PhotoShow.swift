@@ -39,7 +39,7 @@ final class PhotoShow: ObservableObject {
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
     func start(_ new: [Source]) {
-        reset(); hasLeft = false; isBlack = false
+        reset(); hasLeft = false; left = nil; isBlack = false
         sources = new; count = new.count; isOn = true
         UIApplication.shared.isIdleTimerDisabled = true
         wake()
@@ -49,7 +49,8 @@ final class PhotoShow: ObservableObject {
 
     /// Closes the photos on the phone. The TV keeps the last one until something else is opened.
     func end() {
-        if loaded[at] != nil { hasLeft = true }
+        if let photo = loaded[at] { left = (part == nil ? photo.picture : whole ?? photo.picture, part) }
+        hasLeft = isUp
         reset()
         isOn = false
         UIApplication.shared.isIdleTimerDisabled = false
@@ -57,19 +58,29 @@ final class PhotoShow: ObservableObject {
 
     /// Whether the TV still has a photo from here, though the photos are closed.
     @Published private(set) var hasLeft = false
-    private var isBlack = false
+    private var left: (picture: Picture, part: CGRect?)?, isBlack = false
+    private(set) var isUp = false // whether the TV has a photo from here, rather than one from Safari
 
     var clearSafari: () -> Void = {} // so that its photo doesn't come back by itself
 
     /// Makes the TV black.
     func clear() {
-        clearSafari(); hasLeft = false; isBlack = true
+        clearSafari(); hasLeft = false; left = nil; isBlack = true
         notes.add("Cleared the TV")
         draw()
     }
 
+    /// The photo that was left, for a TV that draws in 4K and has joined since.
+    private func enlarge() {
+        guard let left else { return }
+        Task {
+            let copy = await Task.detached(priority: .userInitiated) { PhotoRenderer.still(left.picture, part: left.part, large: true) }.value
+            if let copy, hasLeft { send(copy, again: true) }
+        }
+    }
+
     /// Something from Safari takes the place of what was left.
-    func replaced() { if hasLeft { hasLeft = false } }
+    func replaced() { isUp = false; left = nil; if hasLeft { hasLeft = false } }
 
     private func reset() {
         showID += 1
@@ -100,7 +111,7 @@ final class PhotoShow: ObservableObject {
             if viewers != server.viewerCount { viewers = server.viewerCount }
             watch()
             if hasOldApp != server.hasOldApp { hasOldApp = server.hasOldApp; if hasOldApp { notes.add("A projector has the old Castaway app") } }
-            if wasLarge != server.drawsLarge { wasLarge = server.drawsLarge; if wasLarge, isOn { draw() } } // a TV that draws in 4K joined
+            if wasLarge != server.drawsLarge { wasLarge = server.drawsLarge; if wasLarge { if isOn { draw() } else if hasLeft { enlarge() } } } // a TV that draws in 4K joined
             return
         }
         do {
@@ -154,7 +165,7 @@ final class PhotoShow: ObservableObject {
     func sleep() {
         video?.stop(); server?.stop()
         video = nil; server = nil; viewers = 0; attempts = 0
-        hasOldApp = false; hasLeft = false // nothing keeps it for a TV that comes back
+        hasOldApp = false; hasLeft = false; isUp = false; left = nil // nothing keeps it for a TV that comes back
     }
 
     /// The address on the TV ends in a new code.
@@ -239,6 +250,7 @@ final class PhotoShow: ObservableObject {
     private func send(_ copy: Data, again: Bool = false) {
         if !again { pictures += 1; if sent.count > 30 { sent = [:] }; sent[pictures] = changed }
         server?.sendStill(copy, id: pictures)
+        isUp = !isBlack
         video?.pause() // photos never become video
     }
 
@@ -280,7 +292,7 @@ final class PhotoShow: ObservableObject {
             guard await rests(5) else { return }
             send(photo.full, again: true)
         }
-        if server?.drawsLarge == true, isOn {
+        if server?.drawsLarge == true, !black {
             guard await rests(3), let copy = await make(large: true), !isStale else { return }
             send(copy, again: true)
         }

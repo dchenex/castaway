@@ -64,7 +64,10 @@ final class SafariShow: ObservableObject {
             show.replaced()
             show.video?.pause()
         }
-        photos.drawsLarge = { [weak self] in self?.show.server?.drawsLarge == true }
+        photos.drawsLarge = { [weak self] in
+            guard let show = self?.show, !show.isUp else { return false } // the app's own photo is up
+            return show.server?.drawsLarge == true
+        }
         photos.prepare = { [weak self] film in
             self?.show.video?.setQuality(film ? .smooth : .sharp)
             self?.notes.add(film ? "A video plays" : "The video ended")
@@ -148,7 +151,7 @@ final class SafariShow: ObservableObject {
         let gap = Date().timeIntervalSince(lastTick)
         if gap > 4 { notes.add("iOS held the app for \(Int(gap)) s") }
         lastTick = Date()
-        let now = photos.flatMap { $0.isFilm ? "A video" : $0.shown.photo == nil || $0.shown.isRow ? nil : "A photo" }
+        let now = photos.flatMap { $0.isFilm ? "A video" : $0.photo == nil || $0.isRow ? nil : "A photo" }
         if now != showing { showing = now }
         if Self.state != lastState { lastState = Self.state; notes.add("Castaway is \(lastState)") }
     }

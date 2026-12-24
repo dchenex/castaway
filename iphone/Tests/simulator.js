@@ -60,7 +60,7 @@ const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600',
       execFileSync('xcrun', ['simctl', 'io', one, 'screenshot', 'build-sim/closed.png'], { stdio: 'ignore' });
       execFileSync('xcrun', ['simctl', 'openurl', one, 'https://example.com']); await stays(12, 5000, 'going to Safari must leave it up');
       photo('build-sim/red.png'); await until(1, "Safari's photo must take its place");
-      post('/leave', Date.now()); await stays(1, 4000, 'going back to the library must leave the photo up');
+      post('/clear', Date.now()); await stays(1, 4000, 'going back to the library must leave the photo up');
       await stays(1, 11000, 'a browser that says nothing must leave the photo up');
       photo('build-sim/blue.png'); await until(3, 'the next photo must show at once');
       execFileSync('xcrun', ['simctl', 'launch', one, two], { stdio: 'ignore' }); await until(0, 'clearing the TV must make it black');
