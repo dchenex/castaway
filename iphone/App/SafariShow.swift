@@ -41,7 +41,7 @@ final class SafariShow: ObservableObject {
         notes.add("Stopped")
         timer?.invalidate(); timer = nil
         photos?.stop()
-        show.end()
+        show.clear()
         if let watcher { NotificationCenter.default.removeObserver(watcher); self.watcher = nil }
         silence?.stop(); silence = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -49,25 +49,19 @@ final class SafariShow: ObservableObject {
 
     /// The same as the Mac app does with a photo from its browser.
     private func connect(_ photos: PhotoFollower) {
-        photos.hasTV = { [weak self] in (self?.show.viewers ?? 0) > 0 }
-        photos.otherHold = (isOn: { [weak self] in self?.show.holdsOwn == true }, letGo: { [weak self] in self?.show.letGo() })
-        show.safariHolds = { [weak photos] in photos?.isHeld == true }
-        show.letGoSafari = { [weak photos] in photos?.setHold(false) }
-        show.showSafari = { [weak photos] in
-            guard let photos, photos.isOn else { return false }
-            photos.again()
-            return true
-        }
+        show.clearSafari = { [weak photos] in photos?.clearTV() }
         photos.show = { [weak self] picture, orientation in
-            guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
+            guard let show = self?.show, !show.isInFront else { return }
             show.video?.resume()
+            show.replaced()
             show.server?.showVideo() // does nothing unless a photo is up, such as one of the app's own
             show.video?.capture(picture, orientation: orientation, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }
         // Photos never become video: the TV gets them as JPEG files, and the encoder rests.
         photos.still = { [weak self] id, copy in
-            guard let show = self?.show, !show.isInFront, !show.holdsOwn else { return }
+            guard let show = self?.show, !show.isInFront else { return }
             show.server?.sendStill(copy, id: id)
+            show.replaced()
             show.video?.pause()
         }
         photos.drawsLarge = { [weak self] in self?.show.server?.drawsLarge == true }

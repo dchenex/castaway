@@ -39,7 +39,7 @@ final class PhotoShow: ObservableObject {
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
     func start(_ new: [Source]) {
-        reset()
+        reset(); hasLeft = false; isBlack = false
         sources = new; count = new.count; isOn = true
         UIApplication.shared.isIdleTimerDisabled = true
         wake()
@@ -47,12 +47,29 @@ final class PhotoShow: ObservableObject {
         showCurrent()
     }
 
+    /// Closes the photos on the phone. The TV keeps the last one until something else is opened.
     func end() {
+        if loaded[at] != nil { hasLeft = true }
         reset()
         isOn = false
-        draw() // black
         UIApplication.shared.isIdleTimerDisabled = false
     }
+
+    /// Whether the TV still has a photo from here, though the photos are closed.
+    @Published private(set) var hasLeft = false
+    private var isBlack = false
+
+    var clearSafari: () -> Void = {} // so that its photo doesn't come back by itself
+
+    /// Makes the TV black.
+    func clear() {
+        clearSafari(); hasLeft = false; isBlack = true
+        notes.add("Cleared the TV")
+        draw()
+    }
+
+    /// Something from Safari takes the place of what was left.
+    func replaced() { if hasLeft { hasLeft = false } }
 
     private func reset() {
         showID += 1
@@ -69,33 +86,9 @@ final class PhotoShow: ObservableObject {
         showCurrent()
     }
 
-    // MARK: Holding
-
-    private var isHeld = false
-    /// Whether the TV keeps its photo, whatever is opened here or in Safari.
-    @Published private(set) var isHolding = false
-    /// Google Photos in Safari has a hold of its own.
-    var safariHolds: () -> Bool = { false }, letGoSafari: () -> Void = {}
-    var showSafari: () -> Bool = { false } // false if Safari is not followed
-    private var holds: Bool { isHeld || safariHolds() }
-    var holdsOwn: Bool { isHeld }
-
-    func hold() {
-        guard isOn, loaded[at] != nil, viewers > 0, !holds else { return }
-        isHeld = true; isHolding = true
-        notes.add("Held on the TV")
-    }
-
-    /// The TV shows what is open now.
-    func letGo() {
-        isHeld = false; letGoSafari(); isHolding = false
-        changed = .distantPast; before = .distantPast // the swipes meanwhile say nothing about how fast this one is
-        notes.add("Let go")
-        if isInFront || !showSafari() { draw() }
-    }
-
     /// Whether these photos are what the phone shows, so that Safari's stay off the TV.
-    var isInFront: Bool { isOn && UIApplication.shared.applicationState == .active }
+    var isInFront: Bool { isOn && isActive }
+    var isActive: Bool { UIApplication.shared.applicationState == .active }
     /// Back from Safari, whose photo may be on the TV.
     func resume() { wake(); if isOn { showCurrent() } }
 
@@ -106,7 +99,6 @@ final class PhotoShow: ObservableObject {
         if let server {
             if viewers != server.viewerCount { viewers = server.viewerCount }
             watch()
-            if isHolding != holds { isHolding = holds }
             if hasOldApp != server.hasOldApp { hasOldApp = server.hasOldApp; if hasOldApp { notes.add("A projector has the old Castaway app") } }
             if wasLarge != server.drawsLarge { wasLarge = server.drawsLarge; if wasLarge, isOn { draw() } } // a TV that draws in 4K joined
             return
@@ -162,7 +154,7 @@ final class PhotoShow: ObservableObject {
     func sleep() {
         video?.stop(); server?.stop()
         video = nil; server = nil; viewers = 0; attempts = 0
-        isHeld = false; isHolding = false; hasOldApp = false // nothing keeps it for a TV that comes back
+        hasOldApp = false; hasLeft = false // nothing keeps it for a TV that comes back
     }
 
     /// The address on the TV ends in a new code.
@@ -252,7 +244,6 @@ final class PhotoShow: ObservableObject {
 
     /// Sends the latest state to the TV. A whole photo is ready by then and goes at once, whatever is still being drawn.
     private func draw() {
-        if holds { return }
         if isOn, part == nil, let photo = loaded[at] {
             isSmall = changed != .distantPast && changed.timeIntervalSince(before) < 0.4 // they fly past: a small one keeps up
             send(isSmall ? photo.small : photo.full)
@@ -273,13 +264,13 @@ final class PhotoShow: ObservableObject {
     }
 
     private func drawOnce() async {
-        let i = at, wasOn = isOn, part = part, photo = loaded[i], picture = part == nil ? photo?.picture : whole ?? photo?.picture
-        guard server != nil, picture != nil || !isOn else { return } // still loading: keep the last one up
+        let i = at, black = isBlack, part = part, photo = loaded[i], picture = part == nil ? photo?.picture : whole ?? photo?.picture
+        guard server != nil, picture != nil || black else { return } // still loading: keep the last one up
         func make(large: Bool = false, quickly: Bool = false) async -> Data? {
             await Task.detached(priority: .userInitiated) { PhotoRenderer.still(picture, part: part, large: large, quickly: quickly) }.value
         }
-        if part != nil || !isOn {
-            guard let copy = await make(quickly: part != nil), i == at, wasOn == isOn, (part == nil) == (self.part == nil) else { return }
+        if part != nil || black {
+            guard let copy = await make(quickly: part != nil), i == at, black == isBlack, (part == nil) == (self.part == nil) else { return }
             send(copy)
             if part != nil { // once it rests, draw it properly
                 guard await rests(4), let copy = await make(), !isStale else { return }
@@ -330,7 +321,6 @@ struct PhotoViewer: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea()
             if details || show.viewers == 0 { bar }
-            else if show.isHolding { VStack { Spacer(); HoldButton(show: show) }.padding(.horizontal, 24).padding(.bottom, 12) }
         }
         .statusBarHidden(!details)
     }
@@ -341,7 +331,7 @@ struct PhotoViewer: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if let problem = show.problem { Text(problem).foregroundStyle(.red) }
                     else if show.viewers == 0 { Label("Not on a TV yet", systemImage: "tv.slash").font(.headline) }
-                    else { Label(show.isHolding ? "Another photo is held on your TV" : "On your TV now", systemImage: show.isHolding ? "pin.fill" : "dot.radiowaves.left.and.right").font(.headline).foregroundStyle(show.isHolding ? .yellow : .red) }
+                    else { Label("On your TV now", systemImage: "dot.radiowaves.left.and.right").font(.headline).foregroundStyle(.red) }
                     if let photo = show.loaded[show.index] {
                         Text("\(show.index + 1) of \(show.count) · \(String(photo.width)) × \(String(photo.height))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
@@ -349,24 +339,10 @@ struct PhotoViewer: View {
                 Spacer()
                 Button("Done") { show.end() }.font(.headline)
             }
-            if show.viewers == 0 { TVList(tvs: tvs) } else { HoldButton(show: show) }
+            if show.viewers == 0 { TVList(tvs: tvs) }
         }
         .padding(16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 12)
         .environment(\.colorScheme, .dark)
-    }
-}
-
-/// Keeps the photo on the TV while you look for the next one, and lets go again.
-struct HoldButton: View {
-    @ObservedObject var show: PhotoShow
-
-    var body: some View {
-        Button { if show.isHolding { show.letGo() } else { show.hold() } } label: {
-            Label(show.isHolding ? "Held on TV · Let go" : "Hold on TV", systemImage: show.isHolding ? "pin.slash.fill" : "pin.fill")
-                .font(.headline).foregroundStyle(show.isHolding ? Color.black : Color.white)
-                .frame(maxWidth: .infinity).frame(height: 50)
-                .background(show.isHolding ? Color.yellow : Color.gray.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
-        }
     }
 }
 

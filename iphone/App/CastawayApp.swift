@@ -25,7 +25,9 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Castaway").font(.largeTitle.bold())
                 banner
-                if show.isHolding { HoldButton(show: show) }
+                if show.viewers > 0, show.hasLeft || safari.showing != nil {
+                    Button("Clear the TV") { show.clear() }.frame(maxWidth: .infinity)
+                }
                 if safari.isInstalled == false { SafariSection(safari: safari) } // nothing works before that
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Your TV").font(.headline)
@@ -65,7 +67,7 @@ struct ContentView: View {
     private var banner: some View {
         let look: (title: String, detail: String, symbol: String, isLive: Bool) =
             if let problem = show.problem ?? show.trouble { ("Something is wrong", problem, "exclamationmark.triangle.fill", false) }
-            else if show.viewers > 0, show.isHolding { ("Held on your TV", "It stays there while you look around.", "pin.fill", true) }
+            else if show.viewers > 0, show.hasLeft { ("On your TV now", "The last photo you opened from this iPhone", "dot.radiowaves.left.and.right", true) }
             else if show.viewers > 0, let showing = safari.showing { ("On your TV now", "\(showing) from Safari", "dot.radiowaves.left.and.right", true) }
             else if show.viewers > 0 { ("Nothing on your TV", "It is connected. Choose what to show.", "tv", false) }
             else if show.hasOldApp { ("Update your projector's app", "It cannot show photos from this version. On the projector, install Castaway again from your Mac.", "exclamationmark.triangle.fill", false) }

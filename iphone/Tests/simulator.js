@@ -46,27 +46,26 @@ const colours = ['#c00', '#0c0', '#00c', '#cc0', '#c0c', '#0cc', '#ccc', '#600',
       assert(three.at - all.find((s) => s.photo === 2).at > 3000, 'the TV must change halfway through a swipe, not after it');
       assert(new Set(photos).size >= 8, 'the TV must follow a fast swipe, not only its end');
       console.log('Swiping PASS');
-      // Holding: the app holds photo 12, goes back to photo 9, lets go 4 seconds later, and holds photo 9 after 2 more.
+      // The app then closes its photos. The TV keeps the last one until another is opened, whatever the browser does meanwhile.
       const last = async () => (await seen()).at(-1), until = async (photo, why) => {
         for (const from = Date.now(); ; await page.waitForTimeout(100)) {
           const now = await last(); if (now.photo === photo && now.wide === 1920) return now;
           assert(Date.now() - from < 15000, `${why}: the TV shows ${now.photo}`);
         }
       };
-      await until(9, 'letting go must show photo 9'); const later = (await seen()).slice(all.length);
-      assert(later.every((s) => s.photo === 12 || s.photo === 9), `nothing else may show while photo 12 is held, not ${later.map((s) => s.photo)}`);
-      assert(later.find((s) => s.photo === 9).at - all.at(-1).at > 6000, 'photo 12 must stay while it is held');
-      console.log('Holding in the app PASS');
-      const post = (path, ...more) => execFileSync('curl', ['-sf', '-m', '10', '-X', 'POST', '-H', 'Origin: null', ...more, 'http://127.0.0.1:47813' + path], { encoding: 'utf8' });
-      const hold = (body) => post('/hold', '-H', 'X-Seq: 0', '--data-binary', body), photo = (file) => post('/photo?step=2', '-H', `X-Seq: ${Date.now()}`, '--data-binary', '@' + file);
-      const stays = async (photo, why) => { const from = (await seen()).length; await page.waitForTimeout(4000); const after = (await seen()).slice(from); assert(after.every((s) => s.photo === photo) && (await last()).photo === photo, `${why}: the TV showed ${after.map((s) => s.photo)}`); };
-      await page.waitForTimeout(4000); execFileSync('xcrun', ['simctl', 'io', one, 'screenshot', 'build-sim/swiped.png'], { stdio: 'ignore' });
-      execFileSync('xcrun', ['simctl', 'openurl', one, 'https://example.com']); await page.waitForTimeout(5000);
-      photo('build-sim/red.png'); await stays(9, "Safari's photo must not replace one held in the app");
-      assert.equal(hold(''), 'held', 'Safari must know about it'); hold('off'); await until(1, "letting go in Safari must show Safari's red photo");
-      assert.equal(hold('on'), 'held', 'holding in Safari'); photo('build-sim/blue.png'); await stays(1, "the red photo must stay while it is held");
-      hold('off'); await until(3, 'letting go must show the blue photo');
-      return console.log('Holding in Safari PASS');
+      const stays = async (photo, ms, why) => { const from = (await seen()).length; await page.waitForTimeout(ms); const after = (await seen()).slice(from); assert(after.every((s) => s.photo === photo) && (await last()).photo === photo, `${why}: the TV showed ${after.map((s) => s.photo)}`); };
+      const post = (path, seq, ...more) => execFileSync('curl', ['-sf', '-m', '10', '-X', 'POST', '-H', 'Origin: null', '-H', `X-Seq: ${seq}`, ...more, 'http://127.0.0.1:47813' + path], { encoding: 'utf8' });
+      const photo = (file) => { const seq = Date.now(); post('/photo?step=2', seq, '--data-binary', '@' + file); return seq; };
+      await stays(12, 6000, 'closing the photos must leave the last one up');
+      execFileSync('xcrun', ['simctl', 'io', one, 'screenshot', 'build-sim/closed.png'], { stdio: 'ignore' });
+      execFileSync('xcrun', ['simctl', 'openurl', one, 'https://example.com']); await stays(12, 5000, 'going to Safari must leave it up');
+      photo('build-sim/red.png'); await until(1, "Safari's photo must take its place");
+      post('/leave', Date.now()); await stays(1, 4000, 'going back to the library must leave the photo up');
+      await stays(1, 11000, 'a browser that says nothing must leave the photo up');
+      photo('build-sim/blue.png'); await until(3, 'the next photo must show at once');
+      execFileSync('xcrun', ['simctl', 'launch', one, two], { stdio: 'ignore' }); await until(0, 'clearing the TV must make it black');
+      await stays(0, 4000, 'it must stay black');
+      return console.log('Keeping the last photo PASS');
     }
     let seen;
     while (Date.now() - from < 70000) {

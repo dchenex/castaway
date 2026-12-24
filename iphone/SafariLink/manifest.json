@@ -7,7 +7,7 @@
   "background": { "service_worker": "worker.js" },
   "action": { "default_title": "Castaway", "default_popup": "status.html", "default_icon": { "48": "icons/48.png", "96": "icons/96.png" } },
   "content_scripts": [
-    { "matches": ["https://photos.google.com/*"], "js": ["watch.js", "hold.js", "page.js"], "run_at": "document_idle" },
+    { "matches": ["https://photos.google.com/*"], "js": ["watch.js", "page.js"], "run_at": "document_idle" },
     { "matches": ["https://youtube.googleapis.com/embed/*"], "js": ["player.js"], "all_frames": true, "run_at": "document_idle" }
   ],
   "host_permissions": [

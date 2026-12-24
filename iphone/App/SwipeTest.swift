@@ -14,7 +14,7 @@ enum SwipeTest {
             await pause(5)
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             guard !files.isEmpty, let pages = windows.lazy.compactMap({ find($0) }).first else { return show.notes.add("Swipe test: no pages found, \(files.count) files") }
-            show.notes.add("Swipe test: just over halfway to photo 2, and holding")
+            show.notes.add("Swipe test: just over halfway to photo 2, and waiting there")
             await slide(pages, from: 0, to: 0.6, 0.2)
             await pause(2)
             show.notes.add("Swipe test: phone at photo \(show.index + 1), letting go")
@@ -25,15 +25,12 @@ enum SwipeTest {
             await slide(pages, from: 1, to: Double(files.count - 1), Double(files.count - 2) * 0.25)
             pages.delegate?.scrollViewDidEndDecelerating?(pages)
             await pause(3)
-            show.notes.add("Swipe test: done, phone at photo \(show.index + 1). Holding it and going back to photo 9")
-            show.hold()
-            await slide(pages, from: Double(files.count - 1), to: 8, 0.75)
-            pages.delegate?.scrollViewDidEndDecelerating?(pages)
-            await pause(4)
-            show.notes.add("Swipe test: letting go at photo \(show.index + 1)")
-            show.letGo()
-            await pause(2)
-            show.hold() // the test goes on in Safari
+            show.notes.add("Swipe test: done, phone at photo \(show.index + 1). Closing the photos")
+            show.end()
+            while show.isActive { await pause(0.5) } // the test goes on in Safari
+            while !show.isActive { await pause(0.5) }
+            await pause(1)
+            show.clear()
         }
     }
 
