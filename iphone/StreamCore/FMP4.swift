@@ -47,7 +47,8 @@ final class FMP4Writer {
                        u16(UInt16(p.sps.count)), Data(p.sps), Data([1]), u16(UInt16(p.pps.count)), Data(p.pps),
                        [100, 110, 122, 144].contains(p.sps[1]) ? Data([0xFD, 0xF8, 0xF8, 0]) : Data())
         let avc1 = box("avc1", Data(count: 6), u16(1), Data(count: 16), u16(w), u16(h),
-                       u32(0x0048_0000), u32(0x0048_0000), u32(0), u16(1), Data(count: 32), u16(0x18), u16(0xFFFF), avcC)
+                       u32(0x0048_0000), u32(0x0048_0000), u32(0), u16(1), Data(count: 32), u16(0x18), u16(0xFFFF), avcC,
+                       box("colr", Data("nclx".utf8), u16(1), u16(1), u16(1), Data([0]))) // BT.709, limited range, so that no TV has to guess
         let stbl = box("stbl", full("stsd", 0, 0, u32(1), avc1), full("stts", 0, 0, u32(0)), full("stsc", 0, 0, u32(0)),
                        full("stsz", 0, 0, u32(0), u32(0)), full("stco", 0, 0, u32(0)))
         let minf = box("minf", full("vmhd", 0, 1, Data(count: 8)),

@@ -116,6 +116,7 @@ func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt
         guard at + 5 + size <= all.count else { break }
         let body = all[at + 5..<at + 5 + size]; at += 5 + size
         if type == 1 { line("\(name): codec \(String(decoding: body, as: UTF8.self))") }
+        if type == 2, !hasSetup, let c = body.range(of: Data("avcC".utf8)) { line("\(name): setup \(body[c.upperBound..<min(body.endIndex, c.upperBound + 60)].map { String(format: "%02x", $0) }.joined())") }
         if type == 2, !hasSetup { hasSetup = true; film += body } // the same one comes with every complete picture
         if type == 3 { film += body; sizes.append(size) }
     }

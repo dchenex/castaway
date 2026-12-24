@@ -189,6 +189,10 @@ final class VideoPipeline {
         set(kVTCompressionPropertyKey_ExpectedFrameRate, quality.fps as CFNumber)
         set(kVTCompressionPropertyKey_AverageBitRate, quality.bitrate as CFNumber)
         set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 4 as CFNumber)
+        // The colours follow BT.709. Said out loud, because some TVs take 4K without a word to be BT.2020.
+        set(kVTCompressionPropertyKey_ColorPrimaries, kCMFormatDescriptionColorPrimaries_ITU_R_709_2)
+        set(kVTCompressionPropertyKey_TransferFunction, kCMFormatDescriptionTransferFunction_ITU_R_709_2)
+        set(kVTCompressionPropertyKey_YCbCrMatrix, kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2)
         VTCompressionSessionPrepareToEncodeFrames(session)
         encoder = session
         encoderSize = (width, height)
