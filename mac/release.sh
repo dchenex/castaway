@@ -63,6 +63,9 @@ SWIFT
   open -gj "$TRY/Castaway.app"
   step "The app serves the TV page" curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8090/4821
   step "A wrong code is refused" [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8090/stream?code=0000')" = 403 ]
+  if [ -f mac/app/check.html ]; then
+    step "The app serves the colour check" cmp <(curl -sf http://127.0.0.1:8090/check) mac/app/check.html
+  fi
   if [ -f projector/Castaway.apk ]; then
     step "The app hands over the projector app" cmp <(curl -sf http://127.0.0.1:8090/app) projector/Castaway.apk
   fi

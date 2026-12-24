@@ -33,6 +33,8 @@ final class StreamServer {
 
     /// The Android TV app, for installing from this server. Set it before `start`.
     var tvApp: Data?
+    /// A page that shows whether a TV treats video differently from pictures. Set it before starting.
+    var colourCheck: Data?
 
     /// Called with what a TV reports about itself: how many milliseconds something took it.
     var onReport: ([String: Double]) -> Void = { _ in }
@@ -181,6 +183,7 @@ final class StreamServer {
             return reply(fd, "204 No Content")
         }
         if path == "/" || path.dropFirst().allSatisfy(\.isNumber) { return reply(fd, "200 OK", page) }
+        if path == "/check", let colourCheck { return reply(fd, "200 OK", colourCheck) }
         if path == "/app", let tvApp {
             return reply(fd, "200 OK", tvApp, type: "application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename=\"Castaway.apk\"")
         }

@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Made by Tests/check.py. Do not edit check.html itself. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Castaway colour check</title>
+<style>
+body{margin:0;background:#000;overflow:hidden;color:#eef2f6;font-family:system-ui,sans-serif}
+video,canvas,#picture{position:fixed;top:0;left:0;width:100vw;height:56.25vw}
+canvas{display:none}
+.half{position:fixed;left:0;width:100vw;overflow:hidden;height:5.73vw}
+.half img{position:absolute;left:0;width:100vw;height:56.25vw}
+#text{position:fixed;left:0;top:39.55vw;width:100vw;font-size:1.5vw;line-height:2.6vw;white-space:nowrap;text-align:center}
+.tag{position:fixed;left:.5vw;font-size:.9vw;background:rgba(0,0,0,.65);padding:.1vw .5vw;border-radius:.3vw}
+</style></head><body>
+<video id="video" muted playsinline></video><canvas id="canvas"></canvas>
+<div id="bands"></div>
+<div id="text" role="status"></div>
+<script>
+(function () {
+  'use strict';
+  var picture = 'data:image/png;base64,PICTURE';
+  var clips = [CLIPS];
+  // The last way draws the video into the page, which may keep the TV's video processing off it.
+  var ways = [['no colour labels, like 0.17', 0], ['some colour labels, like 0.18', 1], ['all colour labels, like 0.19', 2], ['video drawn into the page', 2, true]];
+  var video = document.getElementById('video'), canvas = document.getElementById('canvas'), text = document.getElementById('text'), bands = document.getElementById('bands');
+  for (var i = 0; i < 4; i++) {
+    var top = i * 14.0625;
+    bands.insertAdjacentHTML('beforeend', '<div class="half" style="top:' + top + 'vw"><img alt="" style="top:-' + top + 'vw" src="' + picture + '"></div>'
+      + '<span class="tag" style="top:' + (top + .4) + 'vw">picture</span><span class="tag" style="top:' + (top + 9.4) + 'vw">video</span>');
+  }
+  var Player = window.MediaSource || window.ManagedMediaSource, now = 0, run = 0, trouble = '';
+  function bytes(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function say() {
+    text.textContent = 'Number ' + (now + 1) + ' of ' + ways.length + ': ' + ways[now][0] + '. Do the upper and lower halves of each band match? OK shows the next.' + trouble;
+  }
+  function show(n) {
+    var me = ++run, clip = bytes(clips[ways[n][1]]), drawn = !!ways[n][2];
+    now = n; trouble = ''; say();
+    canvas.style.display = drawn ? 'block' : 'none'; video.style.opacity = drawn ? 0.01 : 1;
+    if (!Player) { trouble = ' This browser cannot play the video.'; return say(); }
+    var source = new Player(), added = 0;
+    if (!window.MediaSource) video.disableRemotePlayback = true;
+    video.src = URL.createObjectURL(source);
+    source.addEventListener('sourceopen', function () {
+      if (me !== run) return;
+      try {
+        var buffer = source.addSourceBuffer('video/mp4; codecs="avc1.640033"');
+        var more = function () { // the same two seconds again and again
+          if (me !== run || buffer.updating || added * 2 - video.currentTime > 6) return;
+          if (video.currentTime > 20 && buffer.buffered.length && video.currentTime - buffer.buffered.start(0) > 15) return buffer.remove(0, video.currentTime - 5);
+          buffer.timestampOffset = added++ * 2; buffer.appendBuffer(clip);
+        };
+        more(); var timer = setInterval(function () { if (me !== run) return clearInterval(timer); try { more(); } catch (e) {} }, 300);
+      } catch (e) { trouble = ' This TV refused the video: ' + e.message; say(); }
+    });
+    var p = video.play(); if (p) p.catch(function () {});
+  }
+  setInterval(function () {
+    if (video.paused && video.readyState > 2) { var p = video.play(); if (p) p.catch(function () {}); }
+    if (!ways[now][2] || video.readyState < 2) return;
+    if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+    try { canvas.getContext('2d').drawImage(video, 0, 0); } catch (e) { trouble = ' This TV cannot draw video into a page.'; say(); }
+  }, 500);
+  function next(step) {
+    var root = document.documentElement, full = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (full && !document.fullscreenElement && !document.webkitFullscreenElement) { var p = full.call(root); if (p) p.catch(function () {}); }
+    show((now + step + ways.length) % ways.length); }
+  document.addEventListener('click', function () { next(1); });
+  document.addEventListener('keydown', function (e) {
+    if (e.keyCode === 13 || e.keyCode === 39) { e.preventDefault(); next(1); } else if (e.keyCode === 37) next(-1);
+    else if (e.keyCode > 48 && e.keyCode <= 48 + ways.length) show(e.keyCode - 49);
+  });
+  window.state = function () { return { now: now, ready: video.readyState, size: video.videoWidth + 'x' + video.videoHeight, time: video.currentTime, trouble: trouble }; };
+  show(0);
+})();
+</script></body></html>

@@ -39,6 +39,7 @@ final class Sharer: NSObject, ObservableObject {
             guard let url = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
             let server = StreamServer(page: try Data(contentsOf: url), code: code, maxBacklog: 16_000_000)
             server.tvApp = Bundle.main.url(forResource: "projector", withExtension: "apk").flatMap { try? Data(contentsOf: $0) }
+            server.colourCheck = Bundle.main.url(forResource: "check", withExtension: "html").flatMap { try? Data(contentsOf: $0) }
             port = try Self.start(server)
             feed = Feed(server: server, quality: quality)
             feed?.sendsSound = sendsSound
@@ -91,6 +92,7 @@ final class Sharer: NSObject, ObservableObject {
     }
 
     /// Opens the sharing page on a TV.
+    func checkColours(on tv: TVs.TV) { if feed != nil { tvs.send(tv, path: ":\(port)/check", opened: "The colour check is on the TV. OK on its remote shows the next one. Send to TV brings Castaway back.") } }
     func send(to tv: TVs.TV) { if feed != nil { tvs.send(tv, path: ":\(port)/\(code)") } }
 
     func choose() { problem = nil; needsPermission = false; SCContentSharingPicker.shared.present() }

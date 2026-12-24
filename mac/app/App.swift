@@ -7,7 +7,10 @@ struct WiFiScreenShareApp: App {
 
     var body: some Scene {
         Window("Castaway", id: "main") { ContentView(sharer: sharer) }.windowResizability(.contentSize)
-            .commands { CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } } }
+            .commands {
+                CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.shared.check() } } }
+                CommandGroup(replacing: .help) { ColourCheckMenu(tvs: sharer.tvs, check: sharer.checkColours) }
+            }
         MenuBarExtra {
             MenuBarMenu(sharer: sharer)
         } label: { // the menu bar is in sight while the browser is in front
@@ -152,6 +155,17 @@ struct TVList: View {
                 Button("Send to TV") { send(tv) }.disabled(tvs.busy.contains(tv.id))
             }
         }
+    }
+}
+
+/// Compares video with a plain picture on the TV, for when photos change their look there.
+struct ColourCheckMenu: View {
+    @ObservedObject var tvs: TVs
+    let check: (TVs.TV) -> Void
+
+    var body: some View {
+        if tvs.list.isEmpty { Button("Check Colours on Your TV") {}.disabled(true) }
+        ForEach(tvs.list) { tv in Button("Check Colours on \(tv.name)") { check(tv) }.disabled(tvs.busy.contains(tv.id)) }
     }
 }
 

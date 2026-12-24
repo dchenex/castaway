@@ -83,6 +83,35 @@ func save(_ p: Planes, _ name: String, _ x: Int, _ y: Int, _ w: Int, _ h: Int, e
     CGImageDestinationAddImage(to, image, nil); CGImageDestinationFinalize(to)
 }
 
+/// What the H.264 stream itself says about its colours: primaries, transfer function and matrix. BT.709 is 1, 1, 1, and 2 is "not said".
+func coloursInside(_ setup: Data) -> [Int]? {
+    guard let c = setup.range(of: Data("avcC".utf8)) else { return nil }
+    let b = [UInt8](setup[c.upperBound...]), sps = b[8..<8 + Int(b[6]) * 256 + Int(b[7])]
+    var bits: [UInt8] = [], zeros = 0, at = 0
+    for x in sps.dropFirst() {
+        if zeros >= 2, x == 3 { zeros = 0; continue }
+        for i in (0..<8).reversed() { bits.append(x >> UInt8(i) & 1) }
+        zeros = x == 0 ? zeros + 1 : 0
+    }
+    func u(_ n: Int) -> Int { var v = 0; for _ in 0..<n { v = v << 1 | (at < bits.count ? Int(bits[at]) : 1); at += 1 }; return v }
+    func ue() -> Int { var n = 0; while n < 32, u(1) == 0 { n += 1 }; return (1 << n) - 1 + u(n) }
+    let profile = u(8); _ = u(16); _ = ue()
+    if profile == 100 { _ = ue(); _ = ue(); _ = ue(); _ = u(1); if u(1) == 1 { return nil } }
+    _ = ue(); let order = ue()
+    if order == 0 { _ = ue() } else if order == 1 { return nil }
+    _ = ue(); _ = u(1); _ = ue(); _ = ue()
+    if u(1) == 0 { _ = u(1) }
+    _ = u(1)
+    if u(1) == 1 { for _ in 0..<4 { _ = ue() } }
+    guard u(1) == 1 else { return nil }
+    if u(1) == 1, u(8) == 255 { _ = u(32) }
+    if u(1) == 1 { _ = u(1) }
+    guard u(1) == 1 else { return nil }
+    _ = u(4)
+    return u(1) == 1 ? [u(8), u(8), u(8)] : nil
+}
+var inside: [Int]? // of the latest stream
+
 /// Things that another thread fills in.
 final class Box: @unchecked Sendable {
     private let lock = NSLock(); private var held = Data()
@@ -118,7 +147,7 @@ func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt
         let body = all[at + 5..<at + 5 + size]; at += 5 + size
         if type == 1 { line("\(name): codec \(String(decoding: body, as: UTF8.self))") }
         if type == 2, !hasSetup, let c = body.range(of: Data("avcC".utf8)) { line("\(name): setup \(body[c.upperBound..<min(body.endIndex, c.upperBound + 60)].map { String(format: "%02x", $0) }.joined())") }
-        if type == 2, !hasSetup { hasSetup = true; film += body } // the same one comes with every complete picture
+        if type == 2, !hasSetup { inside = coloursInside(Data(body)); hasSetup = true; film += body } // the same one comes with every complete picture
         if type == 3 { film += body; sizes.append(size) }
     }
     line("\(name): \(sizes.count) pictures, kB each: \(sizes.prefix(24).map { String($0 / 1000) }.joined(separator: " "))")
@@ -175,8 +204,9 @@ func checkColours() -> Bool {
         let p = throughTheStream(picture, "colours-\(i)", port: 8640 + UInt16(i) * 5, seconds: 1).first
         let got = (0..<8).map { k in [mean(p.y, p.w, (k * 240 + 60) * p.w / 1920, p.h / 3, 100, 100), mean(p.cb, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50), mean(p.cr, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50)] }
         let off = zip(shades, got).map { s, g in zip(video(s, 0.2126, 0.0722), g).map { abs($0 - $1) }.max()! }.max()!
-        if off > limit { good = false }
-        line("\(off > limit ? "FAIL" : limit == .infinity ? "note" : "ok") \(name): at most \(f(off)) off. Got \(got.map { $0.map { f($0, 0) }.joined(separator: ",") }.joined(separator: " "))")
+        let said = inside.map { "\($0)" } ?? "nothing", bad = off > limit || said != "[1, 1, 1]"
+        if bad { good = false }
+        line("\(bad ? "FAIL" : limit == .infinity ? "note" : "ok") \(name): at most \(f(off)) off, stream says \(said). Got \(got.map { $0.map { f($0, 0) }.joined(separator: ",") }.joined(separator: " "))")
     }
     line("right by BT.709: \(shades.map { video($0, 0.2126, 0.0722).map { f($0, 0) }.joined(separator: ",") }.joined(separator: " "))")
     return good
