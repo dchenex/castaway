@@ -18,6 +18,11 @@ final class Updater: ObservableObject {
     nonisolated static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "this app"
     /// GitHub's permanent number for dchenex/castaway, which stays the same if the repository is renamed.
     static let repository = 1509269446
+    /// Both ways to find it, in case a key is only accepted for one of them.
+    private static let homes = ["repositories/\(repository)", "repos/dchenex/castaway"]
+    static let keysPage = URL(string: "https://github.com/settings/personal-access-tokens")!
+    /// A key GitHub refused, kept until the app closes: once its settings are fixed on GitHub, the same key works.
+    private(set) var refused: String?
     static let newKeyPage = URL(string: "https://github.com/settings/personal-access-tokens/new?name=Mac%20app%20updates&description=Lets%20the%20Mac%20app%20download%20its%20own%20updates.&target_name=dchenex&expires_in=366&contents=read")!
 
     private init() {
@@ -35,22 +40,27 @@ final class Updater: ObservableObject {
         do {
             let found = try await Self.newest(key: Self.key)
             state = found.build > build ? .ready(found) : quietly ? .idle : .current
-        } catch Problem.noAccess { state = quietly && Self.key == nil ? .idle : .needsKey }
+        } catch Problem.noKey { state = quietly ? .idle : .needsKey }
+        catch Problem.badKey { state = .failed(Problem.badKey.localizedDescription) } // worth saying even at launch: it ran out
         catch { state = quietly ? .idle : .failed(error.localizedDescription) }
     }
 
     /// Keeps the key only if GitHub accepts it.
     func use(key typed: String) async {
-        let key = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Copying can bring along spaces, line breaks or invisible characters, which no key contains.
+        let key = String(typed.unicodeScalars.filter { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_") })
         guard !key.isEmpty, !isBusy else { return }
         state = .checking
         do {
             _ = try await Self.newest(key: key)
             try Self.save(key)
+            refused = nil
             state = .idle
             await check()
-        } catch Problem.noAccess { state = .failed("GitHub did not accept that key. Check that you chose the castaway repository.") }
-        catch { state = .failed(error.localizedDescription) }
+        } catch {
+            if case Problem.badKey = error { refused = nil } else { refused = key }
+            state = .failed(error.localizedDescription)
+        }
     }
 
     func askForKey() { state = .needsKey }
@@ -78,10 +88,14 @@ final class Updater: ObservableObject {
     // MARK: GitHub
 
     enum Problem: LocalizedError {
-        case noAccess, github(Int), badDownload(String), blocked(String)
+        case noKey, badKey, repositoryHidden, contentsHidden, tooMany, github(Int), badDownload(String), blocked(String)
         var errorDescription: String? {
             switch self {
-            case .noAccess: "GitHub refused the update key."
+            case .noKey: "The app needs a key to read your repository."
+            case .badKey: "GitHub does not know that key. It may be incomplete, expired or deleted. A key starts with github_pat_ and is about 90 characters long."
+            case .repositoryHidden: "The key is real, but it cannot see castaway. On GitHub, open the key and click Edit. Under Repository access, choose Only select repositories, then castaway. Save it there and try again."
+            case .contentsHidden: "The key can see castaway, but may not download from it. On GitHub, open the key and click Edit. Under Permissions, add Contents with Read-only access. Save it there and try again."
+            case .tooMany: "GitHub is limiting requests right now. Try again in an hour."
             case .github(let code): "GitHub answered with error \(code). Try again later."
             case .badDownload(let why): "The download was not usable (\(why)). Nothing was changed."
             case .blocked(let why): "macOS did not let the app replace itself (\(why)). In System Settings > Privacy & Security > App Management, turn on \(Updater.appName), then try again."
@@ -96,10 +110,25 @@ final class Updater: ObservableObject {
         return request
     }
 
-    private static func verify(_ response: URLResponse) throws {
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if [401, 403, 404].contains(code) { throw Problem.noAccess } // a private repository looks missing without a key
-        guard code == 200 else { throw Problem.github(code) }
+    /// The answer, or nil if GitHub says this does not exist or is not allowed. It gives either answer for what a key may not see.
+    private static func ask(_ path: String, key: String?) async throws -> Data? {
+        let (data, response) = try await URLSession.shared.data(for: request(URL(string: "https://api.github.com/\(path)")!, key: key, accept: "application/vnd.github+json"))
+        let http = response as? HTTPURLResponse
+        switch http?.statusCode ?? 0 {
+        case 200: return data
+        case 401: throw Problem.badKey
+        case 429: throw Problem.tooMany
+        case 403 where http?.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || http?.value(forHTTPHeaderField: "retry-after") != nil: throw Problem.tooMany
+        case 403, 404: return nil
+        case let code: throw Problem.github(code)
+        }
+    }
+
+    private static func newestAnswer(key: String?) async throws -> Data {
+        for home in homes { if let data = try await ask("\(home)/releases/latest", key: key) { return data } }
+        guard key != nil else { throw Problem.noKey } // a private repository looks missing without a key
+        for home in homes where try await ask(home, key: key) != nil { throw Problem.contentsHidden }
+        throw Problem.repositoryHidden
     }
 
     private static func newest(key: String?) async throws -> Release {
@@ -107,10 +136,7 @@ final class Updater: ObservableObject {
             struct Asset: Decodable { let name: String, url: URL, digest: String? }
             let tag_name: String, name: String?, assets: [Asset]
         }
-        let url = URL(string: "https://api.github.com/repositories/\(repository)/releases/latest")!
-        let (data, response) = try await URLSession.shared.data(for: request(url, key: key, accept: "application/vnd.github+json"))
-        try verify(response)
-        let answer = try JSONDecoder().decode(Answer.self, from: data)
+        let answer = try JSONDecoder().decode(Answer.self, from: try await newestAnswer(key: key))
         guard let build = answer.tag_name.split(separator: "-").last.flatMap({ Int($0) }),
               let asset = answer.assets.first(where: { $0.name == "WiFiScreenShare.zip" }), asset.url.host == "api.github.com",
               let digest = asset.digest, digest.hasPrefix("sha256:") else { throw Problem.badDownload("the release is incomplete") }
@@ -131,7 +157,8 @@ final class Updater: ObservableObject {
 
     private static func fetch(_ release: Release, key: String?) async throws -> URL {
         let (data, response) = try await URLSession.shared.data(for: request(release.asset, key: key, accept: "application/octet-stream"), delegate: DropKey())
-        try verify(response)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw Problem.github(code) }
         guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == release.sha256 else { throw Problem.badDownload("it arrived damaged") }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -224,7 +251,13 @@ struct UpdateView: View {
             }
             if case .failed(let why) = updater.state {
                 Text(why).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                Button("Change the update key…") { updater.askForKey() }.buttonStyle(.link)
+                HStack(spacing: 16) {
+                    if let key = updater.refused {
+                        Button("Fix it on GitHub") { NSWorkspace.shared.open(Updater.keysPage) }
+                        Button("Try the key again") { Task { await updater.use(key: key) } }
+                    }
+                    Button("Use another key…") { updater.askForKey() }
+                }.buttonStyle(.link)
             }
         }
         .font(.callout)
@@ -235,7 +268,7 @@ struct UpdateView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Let the app get its updates").font(.headline)
             Text("Your GitHub repository is private, so the app needs a key to read it. You do this once a year.").fixedSize(horizontal: false, vertical: true)
-            Text("1. Click Get a key. Under Repository access, choose Only select repositories, then castaway.").fixedSize(horizontal: false, vertical: true)
+            Text("1. Click Get a key. Under Repository access, choose Only select repositories, then castaway. Leave Contents on Read-only.").fixedSize(horizontal: false, vertical: true)
             Text("2. Click Generate token at the bottom, copy the key, and paste it here.").fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Get a key") { NSWorkspace.shared.open(Updater.newKeyPage) }

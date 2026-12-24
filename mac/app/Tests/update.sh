@@ -20,7 +20,13 @@ grep '^update:' "$DIR/log" | tee /dev/stderr | grep -q needsKey; echo "without a
 screencapture -x "$DIR/shot.png" && sips -Z 1100 -s format jpeg -s formatOptions 45 "$DIR/shot.png" --out "$DIR/shot.jpg" >/dev/null && echo "SHOT $(base64 -i "$DIR/shot.jpg" | tr -d '\n')" || true
 test "$(build)" = 1; kill $OLD; wait $OLD 2>/dev/null || true
 
-mkdir -p "$(dirname "$KEY")"; (umask 077; printf %s "$GH_TOKEN" > "$KEY")
+mkdir -p "$(dirname "$KEY")"; (umask 077; printf github_pat_wrong > "$KEY")
+"$APP/Contents/MacOS/WiFiScreenShare" --update > "$DIR/log" 2>&1 & OLD=$!
+for i in $(seq 30); do grep -q '^update:' "$DIR/log" && break; sleep 1; done
+grep '^update:' "$DIR/log" | tee /dev/stderr | grep -q "does not know that key"; echo "a wrong key is called wrong"
+kill $OLD; wait $OLD 2>/dev/null || true
+
+(umask 077; printf %s "$GH_TOKEN" > "$KEY")
 "$APP/Contents/MacOS/WiFiScreenShare" --update > "$DIR/log" 2>&1 & OLD=$!
 for i in $(seq 60); do kill -0 $OLD 2>/dev/null || break; sleep 1; done
 cat "$DIR/log"
