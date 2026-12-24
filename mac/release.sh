@@ -29,22 +29,36 @@ check() {
     -e 's/tvs\.start()/_ = 0/' -e 's#MacOS/WiFiScreenShare#MacOS/CastawayTest#g' -e 's#<string>WiFiScreenShare</string>#<string>CastawayTest</string>#' \
     mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js
   TRY=$(mktemp -d /tmp/castaway-test.XXXXXX)
+  trap 'pkill -x CastawayTest || true; defaults delete com.example.castawaytest 2>/dev/null || true; rm -rf "$TRY"' EXIT
   sed -i '' -e 's/com\.example\.wifiscreenshare/com.example.castawaytest/g' -e 's/47811/47812/g' -e 's/127\.0\.0\.1:8080/127.0.0.1:8090/g' \
-    -e 's/pkill -x WiFiScreenShare/pkill -x CastawayTest/g' -e "s#open /tmp/try/#open -g $TRY/#g" mac/app/Tests/follow.js
+    -e 's/pkill -x WiFiScreenShare/pkill -x CastawayTest/g' -e "s#open /tmp/try/#open -gj $TRY/#g" mac/app/Tests/follow.js
   # If a later change adds another way to reach the real app, stop instead of touching it.
   local reach='com\.example\.wifiscreenshare|47811|"Castaway Extension"|tvs\.start\(\)|pkill -x WiFiScreenShare|/tmp/try|:8080' # comments don't count
   if grep -nE "$reach" mac/app/*.swift mac/app/Info.plist mac/app/build.sh mac/extension/*.js mac/app/Tests/follow.js | sed 's# // .*##' | grep -E "$reach" | grep -v 'Sharer.swift.*8080\|TVs.swift.*8080'; then
     echo "FAILED: the test copy could still reach the real Castaway, at the lines above."; exit 1
   fi
+  # Someone is using this Mac: no Dock icon, no focus, and every window fully see-through and off the screen.
+  plutil -replace LSUIElement -bool true mac/app/Info.plist
+  cat >> mac/app/App.swift <<'SWIFT'
+
+private let hideTestWindows: Void = {
+    let hide = { for w in NSApp?.windows ?? [] { w.alphaValue = 0; w.ignoresMouseEvents = true; w.setFrameOrigin(NSPoint(x: -20000, y: -20000)) } }
+    for name in [NSWindow.didUpdateNotification, NSWindow.didChangeOcclusionStateNotification, NSWindow.didMoveNotification, NSWindow.didBecomeKeyNotification] {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in hide() }
+    }
+}()
+SWIFT
+  sed -i '' 's/^    @NSApplicationDelegateAdaptor private var delegate: AppDelegate/&; init() { _ = hideTestWindows }/' mac/app/App.swift
+  grep -q 'init() { _ = hideTestWindows }' mac/app/App.swift || { echo "FAILED: could not hide the test copy's windows."; exit 1; }
   BUILD=$BUILD mac/app/build.sh > "$WORK/test-build.log" 2>&1 & local copy=$!
   wait $real || { grep -E 'error:|failed' "$WORK/build.log" || tail -30 "$WORK/build.log"; echo "FAILED to compile. Full log: $WORK/build.log"; exit 1; }
 
   wait $copy || { tail -30 "$WORK/test-build.log"; exit 1; }
-  trap 'pkill -x CastawayTest || true; defaults delete com.example.castawaytest 2>/dev/null || true; rm -rf "$TRY"' EXIT
   ditto -x -k mac/app/build/WiFiScreenShare.zip "$TRY"
   defaults write com.example.castawaytest code 4821; defaults write com.example.castawaytest port -int 8090
+  defaults write com.example.castawaytest NSAppSleepDisabled -bool true # macOS slows down apps it can't see
   local failed=0; step() { echo "== $1"; shift; "$@" || { echo "FAILED: $*"; failed=1; }; }
-  open -g "$TRY/Castaway.app"
+  open -gj "$TRY/Castaway.app"
   step "The app serves the TV page" curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8090/4821
   step "A wrong code is refused" [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8090/stream?code=0000')" = 403 ]
   if [ -f projector/Castaway.apk ]; then
