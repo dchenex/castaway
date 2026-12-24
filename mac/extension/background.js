@@ -12,9 +12,9 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const resize = (src, size) => src.replace(/=([^=/?]*)(\?.*)?$/, (all, old, rest = '') => {
   const options = old.split('-');
   if (!options.some((o) => /^[wsh]\d+$/.test(o))) return all;
-  return '=' + [size, ...options.filter((o) => !/^([wsh]\d+|c|cc|ci|p|pp|n|nu)$/.test(o))].join('-') + rest; // c, p and n crop
+  return '=' + [size, ...options.filter((o) => !/^([wsh]\d+|s|c|cc|ci|p|pp|n|nu)$/.test(o))].join('-') + rest; // s stretches to exactly that size; c, p and n crop
 });
-const at4K = (src) => resize(src, 'w3840-h2160'), original = (src) => resize(src, 's0').replace('=s0-s-', '=s0-');
+const at4K = (src) => resize(src, 'w3840-h2160'), original = (src) => resize(src, 's0');
 
 const toApp = (path, seq, body) => fetch(APP + path, { method: 'POST', headers: { 'X-Seq': String(seq), 'X-Version': api.runtime.getManifest().version }, body });
 
@@ -25,7 +25,12 @@ async function photo(src, tab) {
   return blob;
 }
 
-async function pass(blob, seq, step) { if (seq === newest) await toApp(`/photo?step=${step}`, seq, await blob); }
+async function pass(blob, seq, step, ahead) {
+  const photo = await blob;
+  if (seq !== newest) return;
+  const answer = await toApp(`/photo?step=${step}${ahead ? '&ahead' : ''}`, seq, photo);
+  if (ahead && answer.status === 403) await toApp(`/photo?step=${step}`, seq, photo); // app 0.13 or older
+}
 
 // 4K copies of the photos around the open one, the latest used last.
 const kept = new Map();
@@ -34,20 +39,25 @@ function sharp(src, id, tab) {
   let copy = kept.get(key);
   if (!copy) {
     copy = { photo: photo(at4K(src), tab) };
-    copy.photo.catch(() => { if (kept.get(key) === copy) kept.delete(key); });
+    copy.photo.then(() => { copy.done = true; }, () => { if (kept.get(key) === copy) kept.delete(key); });
   }
   if (id) copy.id = id;
   kept.delete(key); kept.set(key, copy);
-  if (kept.size > 6) kept.delete(kept.keys().next().value);
+  if (kept.size > 8) kept.delete(kept.keys().next().value);
   return copy.photo;
 }
+
+// How long things took and what Google answered, for the details someone can copy. Never any addresses.
+const notes = [];
+const note = (text) => { notes.push(text); if (notes.length > 25) notes.shift(); };
 
 let open = {};
 async function show({ src, id, seq }, tab) {
   open = { src, seq };
+  const began = Date.now(), since = (what) => note(`${what} after ${Date.now() - began} ms`);
   // The copy already on screen arrives at once; the 4K one replaces it a moment later.
-  const quick = kept.has(identity(src)) || at4K(src) === src ? null : photo(src, tab).then((p) => pass(p, seq, 1)).catch(() => {});
-  await sharp(src, id, tab).then((p) => pass(p, seq, 2)).catch((e) => console.warn(e.message));
+  const ahead = kept.get(identity(src))?.done, quick = ahead || at4K(src) === src ? null : photo(src, tab).then((p) => pass(p, seq, 1)).then(() => since('small copy')).catch(() => {});
+  await sharp(src, id, tab).then((p) => pass(p, seq, 2, ahead)).then(() => since(ahead ? '4K, loaded ahead,' : '4K')).catch((e) => note(`4K failed: ${e.message}`));
   await quick;
 }
 
@@ -59,13 +69,19 @@ async function handle(message, tab) {
     await show(message, tab);
   } else if (type === 'early') {
     const copy = [...kept.values()].find((c) => c.id === message.id);
-    if (!copy) return 'none';
+    if (!copy?.done) return 'none';
     newest = seq; endFilm();
-    await pass(copy.photo, seq, 2);
+    const began = Date.now();
+    await pass(copy.photo, seq, 2, true); note(`4K, before the page drew it, after ${Date.now() - began} ms`);
     return 'shown';
+  } else if (type === 'opened') { // the one that 'early' has shown already
+    open = { src: message.src, seq };
+  } else if (type === 'likely') {
+    if (await (await toApp('/beat', 0)).text() !== 'off') await sharp(message.src, message.id, tab);
   } else if (type === 'near') {
     if (await (await toApp('/beat', seq)).text() === 'off') return; // nobody is watching
-    for (const { src, id } of message.near) if (seq === newest) await sharp(src, id, tab).catch(() => {});
+    await kept.get(identity(open.src || ''))?.photo.catch(() => {}); // the open photo goes first
+    if (seq === newest) await Promise.allSettled(message.near.map(({ src, id }) => sharp(src, id, tab)));
   } else if (type === 'view') {
     await toApp('/view', seq, message.view);
     if (message.view !== 'whole' && open.seq <= seq && !open.whole) { // the first zoom needs more pixels
@@ -81,6 +97,9 @@ async function handle(message, tab) {
   } else if (type === 'clear') {
     newest = seq; endFilm();
     await toApp('/clear', seq);
+  } else if (type === 'details') {
+    const p = await kept.get(identity(open.src || ''))?.photo.catch(() => null), size = p && await createImageBitmap(p).catch(() => null);
+    return [`4K copy: ${p ? `${size?.width}x${size?.height}, ${Math.round(p.size / 1000)} kB, ${p.type}` : 'none'}`, `loaded ahead: ${[...kept.values()].filter((c) => c.done).length} of ${kept.size}`, ...notes].join('\n');
   } else if (type === 'beat') {
     if (!film) await hush(tab, false);
     return (await toApp('/beat', seq)).text();
@@ -99,12 +118,14 @@ async function playFilm({ seq, srcs, time, playing, rate, silent }, tab) {
   if (!mine.feeding) { mine.feeding = true; feed(mine, best.src); }
   await hush(tab, answer === 'sound');
 }
+const sizeOf = (src) => src.match(/=(m\d+)(?:\?|$)/)?.[1] ?? 'as the page plays it';
 async function choose(srcs, tab) {
   for (const src of srcs) {
     try {
       const { size, type } = await read(src, tab, [0, 1]);
+      note(`video ${sizeOf(src)}: ${type}, ${size} bytes`);
       if (size > 0 && /^(video\/|application\/octet-stream)/.test(type)) return { src, size, type };
-    } catch { /* not offered in this size */ }
+    } catch (e) { note(`video ${sizeOf(src)}: ${e.message}`); } // not offered in this size
   }
   return null;
 }

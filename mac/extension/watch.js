@@ -34,16 +34,19 @@
     catch { timers.forEach(clearInterval); return Promise.resolve(null); } // the extension was updated; this copy is done
   }
 
-  let id = null;
+  let id = null, shown = null;
   function look() {
     const img = openPhoto(), src = img && address(img), now = openId();
-    if (src ? !current || identity(src) !== identity(current) : current && !photoIsOpen()) {
+    if (src && current && now === shown && identity(src) !== identity(current)) { // it is on the TV already
+      current = src; shown = null;
+      tell({ type: 'opened', src, id, seq });
+    } else if (src ? !current || identity(src) !== identity(current) : current && !photoIsOpen()) {
       current = src; seq = Date.now(); lastBeat = seq; id = now; view = 'whole';
       tell(src ? { type: 'show', src, id, seq } : { type: 'clear', seq });
     } else if (now && now !== id) { // the address changes before the picture does; it may be here already
       id = now;
       const early = Date.now();
-      tell({ type: 'early', id, seq: early }).then((answer) => { if (answer === 'shown' && early > seq) { seq = early; view = 'whole'; } });
+      tell({ type: 'early', id, seq: early }).then((answer) => { if (answer === 'shown' && early > seq) { seq = early; view = 'whole'; shown = now; current ??= 'early'; } });
     } else if (document.visibilityState === 'visible' && Date.now() - lastBeat > 2000) {
       lastBeat = Date.now();
       const asked = seq;
@@ -55,21 +58,34 @@
     film();
   }
 
+  const idOf = (a) => a.href.match(/\/photo\/([^/?#]+)(?=[?#]|$)/)?.[1];
+  function thumbnail(a) {
+    const tile = a?.querySelector('[style*="background-image"], [data-latest-bg], img');
+    const src = tile && (tile.dataset.latestBg || tile.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] || tile.src);
+    return src && isGoogles(src) ? src : null;
+  }
+
+  // Resting on a photo in the grid is a good sign that it is about to be opened.
+  let resting = 0;
+  document.addEventListener('mouseover', (e) => {
+    clearTimeout(resting);
+    const a = e.target.closest?.('a[href*="/photo/"]'), src = thumbnail(a);
+    if (src && !photoIsOpen()) resting = setTimeout(() => tell({ type: 'likely', src, id: idOf(a) }), 200);
+  }, { passive: true });
+
   // The photos before and after this one: from the grid behind it, or else from what the viewer has loaded.
-  let told = '';
+  let told = '', lastAt = -1, step = 1;
   function neighbours(img) {
     if (!img || !current) return;
-    const near = [];
-    const idOf = (a) => a.href.match(/\/photo\/([^/?#]+)(?=[?#]|$)/)?.[1];
+    const near = [], moved = (at) => { if (lastAt >= 0 && at !== lastAt) step = at < lastAt ? -1 : 1; lastAt = at; };
     const grid = [...document.querySelectorAll('a[href*="/photo/"]')], at = id ? grid.findIndex((a) => idOf(a) === id) : -1;
-    if (at >= 0) for (const a of [grid[at + 1], grid[at - 1]]) {
-      const tile = a?.querySelector('[style*="background-image"], [data-latest-bg], img');
-      const src = tile && (tile.dataset.latestBg || tile.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] || tile.src);
-      if (src && isGoogles(src)) near.push({ src, id: idOf(a) });
+    if (at >= 0) {
+      moved(at); // two further on in the same direction, and one back
+      for (const a of [grid[at + step], grid[at + 2 * step], grid[at - step]]) { const src = thumbnail(a); if (src) near.push({ src, id: idOf(a) }); }
     }
     if (!near.length) {
       const all = photos().filter((p) => p.naturalWidth > 500 || p.naturalHeight > 500), here = all.indexOf(img);
-      for (const p of [all[here + 1], all[here - 1]]) if (p && identity(address(p)) !== identity(current)) near.push({ src: address(p) });
+      for (const p of [all[here + 1], all[here - 1], all[here + 2]]) if (p && identity(address(p)) !== identity(current)) near.push({ src: address(p) });
     }
     const key = seq + near.map((n) => identity(n.src)).join();
     if (near.length && key !== told) { told = key; tell({ type: 'near', near, seq }); }
@@ -109,31 +125,66 @@
     tell({ type: 'view', view: now, seq }).then(() => { telling = false; });
   }
 
+  // Google Photos plays videos in a YouTube player, a page within the page. player.js tells from there how far it is.
+  const players = new WeakMap();
+  addEventListener('message', (e) => {
+    if (e.origin !== 'https://youtube.googleapis.com' || !e.data?.castaway) return;
+    const frame = [...document.querySelectorAll('iframe')].find((f) => f.contentWindow === e.source);
+    if (frame) players.set(frame, { ...e.data.castaway, at: Date.now() });
+  });
+  const inPage = (v) => ({ ready: v.readyState > 0, going: !v.paused && !v.ended, time: v.currentTime, rate: v.playbackRate, muted: v.muted, silent: v.muted || !v.volume, loop: v.loop, length: v.duration, src: v.currentSrc, poster: v.poster, at: Date.now() });
+
   // Videos. Short silent ones are the moving part of a still photo.
   let playing = null, sending = false, lastSent = {};
+  function openVideo() {
+    if (!photoIsOpen()) return null;
+    let best = null, most = innerWidth * innerHeight * 0.05;
+    for (const e of document.querySelectorAll('video, iframe')) {
+      const v = e.localName === 'video' ? inPage(e) : players.get(e), size = v?.ready ? area(e.getBoundingClientRect()) : 0;
+      if (size > most && isVisible(e) && !((v.muted || v.loop) && v.length < 4)) { most = size; best = { ...v, e }; }
+    }
+    return best;
+  }
   function film() {
-    const video = photoIsOpen() ? [...document.querySelectorAll('video')].find((v) => v.readyState && isVisible(v)
-      && area(v.getBoundingClientRect()) > innerWidth * innerHeight * 0.05 && !((v.muted || v.loop) && v.duration < 4)) : null;
+    const video = openVideo();
     if (!video) {
       if (playing) tell({ type: 'film-end', seq });
       playing = null; return;
     }
     if (!current) { seq = Date.now(); current = 'video:' + id; }
     if (sending) return;
-    const now = { seq, going: !video.paused && !video.ended, time: video.currentTime, at: Date.now() };
-    const expected = lastSent.time + (lastSent.going ? (now.at - lastSent.at) / 1000 * video.playbackRate : 0);
-    if (playing === video && now.seq === lastSent.seq && now.going === lastSent.going && Math.abs(now.time - expected) < 0.3 && now.at - lastSent.at < 500) return;
-    playing = video; lastSent = now; sending = true;
+    const now = { seq, going: video.going, time: video.time + (video.going ? (Date.now() - video.at) / 1000 * video.rate : 0), at: Date.now() };
+    const expected = lastSent.time + (lastSent.going ? (now.at - lastSent.at) / 1000 * video.rate : 0);
+    if (playing === video.e && now.seq === lastSent.seq && now.going === lastSent.going && Math.abs(now.time - expected) < 0.3 && now.at - lastSent.at < 500) return;
+    playing = video.e; lastSent = now; sending = true;
     // The best copy that can be read in pieces: 1080p, or whatever the page itself plays, or less.
-    const own = isGoogles(video.currentSrc) ? video.currentSrc : null, still = isGoogles(current) ? current : isGoogles(video.poster) ? video.poster : null;
-    const from = own && /=m\d+/.test(own) ? own : still, size = (m) => from && identity(from) + '=' + m + (from.match(/\?.*$/)?.[0] ?? '');
+    // A video has the same address as its still picture, with another ending.
+    const own = /^https:/.test(video.src) ? video.src : null, tile = [...document.querySelectorAll('a[href*="/photo/"]')].find((a) => idOf(a) === openId());
+    const from = [own && /=m\d+/.test(own) ? own : null, thumbnail(tile), current, video.poster].find((s) => s && isGoogles(s));
+    const size = (m) => from && identity(from) + '=' + m + (from.match(/\?.*$/)?.[0] ?? '');
     const srcs = [...new Set([size('m37'), own, size('m22'), size('m18')])].filter(Boolean);
-    tell({ type: 'film', seq, srcs, time: now.time, playing: now.going, rate: video.playbackRate, silent: video.muted || !video.volume }).then(() => { sending = false; });
+    tell({ type: 'film', seq, srcs, time: now.time, playing: now.going, rate: video.rate, silent: video.silent }).then(() => { sending = false; });
   }
 
   // Firefox and Zen keep a separate sign-in for each container tab, so there everything is fetched from this tab.
-  if (api.runtime.getManifest().manifest_version === 2) {
-    api.runtime.onMessage.addListener((message) => message.type === 'get' ? readPiece(message.src, message.range) : undefined);
+  const inTab = api.runtime.getManifest().manifest_version === 2;
+  api.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message.type === 'details') reply(details());
+    if (message.type === 'get' && inTab) return readPiece(message.src, message.range);
+  });
+
+  // What this page looks like to the add-on, without any addresses: only their endings, such as "=w1439-h959-no".
+  function details() {
+    const ending = (src) => src.startsWith('blob:') ? 'blob' : (src.match(/^https:\/\/[^/]*?([\w-]+\.\w+)\//)?.[1] ?? '') + ' ' + (src.match(/=[^=/?]*(?=\?|$)/)?.[0].slice(0, 40) ?? '');
+    const box = (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}${isVisible(e) ? '' : ' unseen'}`; };
+    const about = (v) => v ? `${v.ready ? 'ready' : 'not ready'} ${v.going ? 'playing' : 'still'} at ${v.time.toFixed(1)} of ${v.length?.toFixed?.(1)} s, from ${ending(v.src)}` : 'says nothing';
+    const img = openPhoto(), grid = [...document.querySelectorAll('a[href*="/photo/"]')];
+    return [`window ${innerWidth}x${innerHeight} x${devicePixelRatio}, a photo is ${photoIsOpen() ? '' : 'not '}open`,
+      `open photo: ${img ? `${img.naturalWidth}x${img.naturalHeight}, ${box(img)}, ${ending(address(img))}` : 'none'}; view ${view}; seen as ${playing ? 'a video' : current ? 'a photo' : 'nothing'}`,
+      `grid: ${grid.length}, with addresses ${grid.filter(thumbnail).length}, this one ${grid.findIndex((a) => idOf(a) === openId())}, ${ending(thumbnail(grid.find(thumbnail)) ?? '')}`,
+      ...photos().filter((p) => p !== img && p.naturalWidth > 500).slice(0, 6).map((p) => `other photo: ${p.naturalWidth}x${p.naturalHeight}, ${box(p)}, ${ending(address(p))}`),
+      ...[...document.querySelectorAll('video')].map((v) => `video: ${box(v)}, ${about(inPage(v))}`),
+      ...[...document.querySelectorAll('iframe')].filter((f) => area(f.getBoundingClientRect())).map((f) => `frame: ${ending(f.src).split(' ')[0]}, ${box(f)}, ${about(players.get(f))}`)].join('\n');
   }
 
   const timers = [setInterval(look, 100), setInterval(follow, 50)];
