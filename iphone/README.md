@@ -1,37 +1,27 @@
 # Castaway (iPhone and iPad)
 
-Streams your iPhone's screen and app sound to a TV's web browser over Wi-Fi.
-No AirPlay, no computer while streaming, and nothing to install on the TV.
+Shows photos, or the whole screen, on a TV over your own Wi-Fi. No AirPlay, no Google Cast, and no computer while streaming.
 
-**Status:** first version. Scaling, rotation, compression, sound and streaming are tested
-on a Mac against a simulated TV. Recording a real iPhone's screen has not been tried yet.
+**Status:** not tried on a real iPhone yet.
 
-## Put it on your iPhone (once)
+## Put it on your iPhone
 
 You need a Mac with Xcode, and iOS 16 or newer on the phone.
 
-1. In `Config.xcconfig`, change `APP_ID` to something unique, like
-   `com.yourname.screentotv`.
-2. Open `ScreenToTV.xcodeproj`. Under Signing & Capabilities, choose your team for
-   both targets, **ScreenToTV** and **Broadcast**.
-3. Plug in the iPhone, select it at the top of Xcode, and press Run. If asked, turn on
-   Developer Mode on the phone and trust your developer certificate in Settings.
+1. In Xcode, open Settings > Accounts and sign in with your Apple account. A free one will do.
+2. Plug in the iPhone, tap Trust, and turn on Settings > Privacy & Security > Developer Mode.
+3. Run `iphone/install.sh`.
+4. The first time, allow the app on the iPhone under Settings > General > VPN & Device Management.
 
-With a free Apple account the app stops opening after 7 days; press Run again to renew.
-The simulator cannot broadcast the screen, so use a real device.
-
-## Use it
-
-1. Open the app, tap **Share my screen**, then **Start Broadcast**.
-2. Open the address shown in the TV's web browser, code included
-   (like `http://192.168.1.20:8080/4821`), and press OK.
-3. Switch to whatever you want to show. To stop, tap the red recording indicator.
-
-Protected video, such as Netflix, usually appears black.
+With a free Apple account the app stops opening after 7 days; run `install.sh` again to renew it.
 
 ## How it is organised
 
-- `App`: the screen you see on the phone.
-- `Broadcast`: runs while sharing; captures, turns and compresses the picture.
-- `StreamCore`: the small web server, the live video format and the TV page.
-- `Tests/run.sh`: plays the stream in a real browser, without an iPhone.
+- `App`: what you see on the phone. It serves the TV itself while it is open.
+- `Broadcast`: runs while the whole screen is shared, and serves the TV instead of the app, on the same port.
+- `Share`: takes photos from other apps' share sheets and leaves them for the app.
+- `TV`: finds LG TVs by trying each address, because iOS reserves asking the whole network at once. Opening the page
+  on them is `../mac/app/TVs.swift`, shared with the Mac app.
+- `StreamCore` and `Video`: the small web server, the live video format, the TV page and the compression, shared with the Mac app.
+- `Tests/run.sh`: plays the stream in a real browser, without an iPhone. `Tests/simulator.sh`: runs the app in a simulator.
+- `Tools/make_project.rb`: makes the Xcode project again after adding files.

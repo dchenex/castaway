@@ -11,7 +11,7 @@
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key><true/>
-	<key>NSLocalNetworkUsageDescription</key><string>Sends your screen to a TV on the same Wi-Fi.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Finds your TV and sends your photos or screen to it over your own Wi-Fi.</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UISupportedInterfaceOrientations</key><array>
 		<string>UIInterfaceOrientationPortrait</string>

@@ -12,7 +12,7 @@ const [what, one, two] = process.argv.slice(2);
       return fs.writeFileSync(one, Buffer.from(png, 'base64'));
     }
     const from = Date.now();
-    while (true) { try { await page.goto('http://127.0.0.1:8080/4821'); break; } catch (e) { if (Date.now() - from > 40000) throw e; await page.waitForTimeout(500); } }
+    while (true) { try { await page.goto('http://127.0.0.1:8095/4821'); break; } catch (e) { if (Date.now() - from > 40000) throw e; await page.waitForTimeout(500); } }
     await page.click('#begin');
     let seen;
     while (Date.now() - from < 70000) {

@@ -25,13 +25,20 @@ final class TVs: ObservableObject {
 
     /// Looks for TVs now and every 15 seconds.
     func start() {
+        stop()
         search()
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in Task { @MainActor in self?.search() } }
     }
 
+    func stop() { timer?.invalidate(); timer = nil }
+
     private func search() {
         Thread.detachNewThread {
+            #if os(iOS) // where asking the whole network at once needs a permission from Apple
+            let (tvs, blocked) = LGTV.scan()
+            #else
             let (tvs, blocked) = LGTV.find()
+            #endif
             Task { @MainActor [weak self] in
                 if self?.isBlocked != blocked { self?.isBlocked = blocked }
                 for tv in tvs { self?.found(tv) }
@@ -43,6 +50,10 @@ final class TVs: ObservableObject {
         if let i = list.firstIndex(where: { $0.id == tv.id }) {
             guard list[i].host != tv.host || list[i].name != tv.name else { return }
             list[i].host = tv.host; list[i].name = tv.name // keeps the permission when the TV's address changes
+        } else if let i = list.firstIndex(where: { $0.host == tv.host && ($0.id == $0.host || tv.id == tv.host) }) {
+            guard tv.id != tv.host else { return } // the same TV, which did not say its name this time
+            let key = list[i].key
+            list[i] = tv; list[i].key = key
         } else { list.append(tv); list.sort { $0.name < $1.name } }
         save()
     }
@@ -86,7 +97,7 @@ final class LGTV {
     func open(path: String, event: @escaping (Event) -> Void) async throws {
         defer { link?.cancel() }
         do { try await connect(secure: true) } catch { try await connect(secure: false) } // older TVs have only the second
-        guard let mine = myAddress else { throw Trouble(text: "Could not tell this Mac's address on that network.") }
+        guard let mine = myAddress else { throw Trouble(text: "Could not tell this device's address on that network.") }
         var hello = Self.hello
         if let key { hello["client-key"] = key }
         try await send(["type": "register", "id": "hello", "payload": hello])
@@ -225,7 +236,7 @@ final class LGTV {
         return (Array(found.values), refused && !sent)
     }
 
-    private static let service = "urn:lge-com:service:webos-second-screen:1"
+    static let service = "urn:lge-com:service:webos-second-screen:1"
 
     static func read(_ reply: String, from host: String) -> TVs.TV? {
         var fields: [String: String] = [:]

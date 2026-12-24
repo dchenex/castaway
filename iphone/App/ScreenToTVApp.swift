@@ -8,99 +8,146 @@ struct ScreenToTVApp: App {
 }
 
 struct ContentView: View {
-    @State private var viewers = Shared.viewers
-    @State private var code = Shared.code
-    @State private var port = Shared.port
-    @State private var ip = wifiAddress()
     @StateObject private var show = PhotoShow()
+    @StateObject private var tvs = TVs(store: Shared.defaults)
+    @State private var broadcast = Shared.viewers // TVs watching the whole screen, or nil when it is not shared
+    @State private var arrivalsWait = false
     @State private var picked: [PhotosPickerItem] = []
+    @State private var mustStop = false
     @Environment(\.scenePhase) private var phase
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 24) {
                 Text("Castaway").font(.largeTitle.bold())
-                step(1, "Choose what to show") {
-                    photoButton
+                banner
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your TV").font(.headline)
+                    TVList(tvs: tvs)
+                    OtherTVs(canChangeCode: broadcast == nil) { show.restart() }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Photos").font(.headline)
+                    Text("In Google Photos, select photos, tap **Share** and pick **Castaway**. They open here and on your TV, up to 4K.")
+                    if arrivalsWait { Text("Your photos are ready. Stop sharing your screen to see them.").foregroundStyle(.orange) }
+                    PhotosPicker(selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
+                        Text("Choose from this device").font(.headline).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).frame(height: 50).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Whole screen").font(.headline)
+                    Text("Use your phone as normal, and your TV shows all of it, notifications too. Photos are less sharp this way.")
                     ZStack {
                         BroadcastButton()
-                        Text(viewers == nil ? "Share my whole screen" : "Stop sharing")
+                        Text(broadcast == nil ? "Share my screen" : "Stop sharing")
                             .font(.headline).foregroundStyle(.white).allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    .frame(maxWidth: .infinity).frame(height: 54)
-                    .background(viewers == nil ? Color.accentColor : .red, in: RoundedRectangle(cornerRadius: 14))
-                    Text("Photos are sharper. Whole-screen sharing also shows notifications.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .background(broadcast == nil ? Color.accentColor : .red, in: RoundedRectangle(cornerRadius: 14))
                 }
-                step(2, "Open this address in your TV's web browser") {
-                    if let ip {
-                        Text(verbatim: "http://\(ip):\(port)/\(code)")
-                            .font(.title2.bold().monospaced()).textSelection(.enabled)
-                            .minimumScaleFactor(0.5).lineLimit(1)
-                    } else {
-                        Text("Connect this device to Wi-Fi first.").foregroundStyle(.red)
-                    }
-                    if viewers == nil {
-                        Button("Change code") { code = Shared.newCode() }.font(.footnote)
-                    }
-                }
-                Label(status, systemImage: (viewers ?? 0) > 0 ? "tv.fill" : "tv").font(.headline)
             }
             .padding(24)
         }
-        .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show) }
+        .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show, tvs: tvs) }
+        .onAppear { Handover.listen { DispatchQueue.main.async { show.sleep(); refresh() } } }
         .onChange(of: phase) { now in
-            if now == .active { showArrivals(); show.wake() } else if now == .background { show.sleep() }
+            if now == .active { refresh(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
+            else if now == .background { show.sleep(); tvs.stop() }
         }
         .onChange(of: picked) { items in
             guard !items.isEmpty else { return }
-            picked = []; endBroadcastFirst { show.start(items.map(PhotoShow.Source.library)) }
+            picked = []
+            if broadcast == nil { show.start(items.map(PhotoShow.Source.library)) } else { mustStop = true }
         }
-        .alert("Stop sharing your screen first", isPresented: $mustStop) {} message: { Text("Then your photos can use the same address on the TV.") }
-        .onReceive(tick) { _ in
-            if phase == .active { showArrivals() }
-            viewers = Shared.viewers; port = Shared.port; ip = wifiAddress()
-        }
+        .alert("Stop sharing your screen first", isPresented: $mustStop) {} message: { Text("Then your TV can show your photos.") }
+        .onReceive(tick) { _ in if phase == .active { refresh() } }
     }
 
-    @State private var mustStop = false
-
-    private var photoButton: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PhotosPicker(selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
-                Text("Show photos from this device").font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).frame(height: 54).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
-            }
-            Text("For Google Photos: select photos there, tap Share, and pick Castaway.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    /// Photos sent from another app's share sheet open by themselves.
-    private func showArrivals() {
-        guard Shared.viewers == nil else { return } // wait until the screen broadcast has ended
+    /// Gives the TV to the broadcast while there is one, and otherwise serves it from here. Photos sent from another app open by themselves.
+    private func refresh() {
+        broadcast = Shared.viewers
+        arrivalsWait = broadcast != nil && SharedPhotos.areWaiting
+        if broadcast != nil { return show.sleep() }
+        show.wake()
         let files = SharedPhotos.collect()
         if !files.isEmpty { show.start(files.map(PhotoShow.Source.file)) }
     }
 
-    private func endBroadcastFirst(_ action: () -> Void) { if Shared.viewers == nil { action() } else { mustStop = true } }
+    private var banner: some View {
+        let look: (title: String, detail: String, symbol: String, isLive: Bool) =
+            if let problem = show.problem { ("Something is wrong", problem, "exclamationmark.triangle.fill", false) }
+            else if let broadcast, broadcast > 0 { ("On your TV now", "Your whole screen", "dot.radiowaves.left.and.right", true) }
+            else if broadcast != nil { ("No TV connected", "Your screen is shared, but no TV is showing it yet.", "tv.slash", false) }
+            else if show.viewers > 0 { ("Nothing on your TV", "It is connected. Choose what to show.", "tv", false) }
+            else { ("No TV connected", "Open Castaway on your TV below.", "tv.slash", false) }
+        return HStack(spacing: 12) {
+            Image(systemName: look.symbol).font(.title).frame(width: 40)
+            VStack(alignment: .leading, spacing: 2) { Text(look.title).font(.title3.bold()); Text(look.detail) }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(look.isLive ? Color.white : Color.primary)
+        .padding(14).background(look.isLive ? Color.red : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+}
 
-    private var status: String {
-        switch viewers {
-        case nil: return "Not sharing"
-        case 0?: return "Sharing. Waiting for a TV…"
-        case 1?: return "Showing on 1 TV"
-        case let n?: return "Showing on \(n) TVs"
+/// The LG TVs on this Wi-Fi. The one picked last opens by itself from then on.
+struct TVList: View {
+    @ObservedObject var tvs: TVs
+
+    var body: some View {
+        if tvs.isBlocked {
+            Text("Castaway may not look for your TV yet. Turn on Local Network in its settings.")
+            Button("Open settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+        } else if tvs.list.isEmpty { HStack(spacing: 10) { ProgressView(); Text("Looking for LG TVs. Turn yours on.") }.foregroundStyle(.secondary) }
+        ForEach(tvs.list) { tv in
+            HStack {
+                Image(systemName: "tv")
+                VStack(alignment: .leading) {
+                    Text(verbatim: tv.name)
+                    if let note = tvs.notes[tv.id] { Text(note).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                Button("Open") { UsualTV.id = tv.id; tvs.send(tv, path: ":\(Shared.port)/\(Shared.code)") }
+                    .buttonStyle(.bordered).disabled(tvs.busy.contains(tv.id))
+            }
+        }
+    }
+}
+
+/// For the projector, and for TVs that this app cannot open the page on.
+struct OtherTVs: View {
+    let canChangeCode: Bool, changed: () -> Void
+    @State private var code = Shared.code
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        DisclosureGroup("Projector or another TV") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("**Projector:** quit Castaway on your Mac, then open Castaway on the projector. It finds this phone and asks for the code below.")
+                Text("**Any other TV:** open this in its web browser.")
+                if let ip = wifiAddress() {
+                    Text(verbatim: "http://\(ip):\(Shared.port)/\(code)").font(.headline.monospaced()).textSelection(.enabled).minimumScaleFactor(0.5).lineLimit(1)
+                } else { Text("Connect to Wi-Fi first.").foregroundStyle(.red) }
+                HStack {
+                    Text("Code")
+                    TextField("4 digits", text: $code).keyboardType(.numberPad).focused($isTyping)
+                        .textFieldStyle(.roundedBorder).frame(width: 90).disabled(!canChangeCode)
+                    if isTyping { Button("Save") { isTyping = false }.disabled(!isValid) }
+                }
+                Text("Use the same code as on your Mac, and the projector won't ask again.").font(.footnote).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        }
+        .onChange(of: isTyping) { typing in
+            guard !typing else { return }
+            if !isValid { code = Shared.code } else if code != Shared.code { Shared.setCode(code); changed() }
         }
     }
 
-    private func step<Content: View>(_ number: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("\(number). \(title)").font(.headline)
-            content()
-        }
-    }
+    private var isValid: Bool { code.count == 4 && code.allSatisfy { ("0"..."9").contains($0) } }
 }
 
 /// Only Apple's own button may start a screen broadcast. This stretches it over ours and hides its icon.

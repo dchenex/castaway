@@ -11,11 +11,14 @@ files = lambda do |dir, targets|
   Dir[File.join(root, dir, '*')].sort.each do |f|
     ref = group.new_file(File.basename(f))
     targets.each { |t| t.source_build_phase.add_file_reference(ref) } if f.end_with?('.swift')
-    targets.each { |t| t.resources_build_phase.add_file_reference(ref) } if f.end_with?('.html')
+    targets.each { |t| t.resources_build_phase.add_file_reference(ref) } if f.end_with?('.html', '.xcassets')
   end
 end
 files.('App', [app]); files.('Broadcast', [ext]); files.('Share', [share])
 files.('StreamCore', [app, ext]); files.('Video', [app, ext]); files.('Shared', [app, ext, share])
+files.('TV', [app, ext])
+lg = proj.main_group.new_file('../mac/app/TVs.swift') # shared with the Mac app
+[app, ext].each { |t| t.source_build_phase.add_file_reference(lg) }
 ext.add_system_framework(%w[ReplayKit VideoToolbox CoreMedia CoreVideo])
 app.add_system_framework(%w[ReplayKit VideoToolbox CoreMedia CoreVideo])
 [ext, share].each { |t| app.add_dependency(t) }
@@ -28,10 +31,11 @@ proj.build_configurations.each { |c| c.base_configuration_reference = config }
   t.build_configurations.each do |c|
     c.build_settings.merge!('PRODUCT_BUNDLE_IDENTIFIER' => id, 'INFOPLIST_FILE' => plist, 'GENERATE_INFOPLIST_FILE' => 'NO',
       'CODE_SIGN_ENTITLEMENTS' => 'Shared/Sharing.entitlements', 'CODE_SIGN_STYLE' => 'Automatic', 'SWIFT_VERSION' => '5.0',
-      'TARGETED_DEVICE_FAMILY' => '1,2', 'MARKETING_VERSION' => '0.2', 'CURRENT_PROJECT_VERSION' => '2',
+      'TARGETED_DEVICE_FAMILY' => '1,2', 'MARKETING_VERSION' => '0.3', 'CURRENT_PROJECT_VERSION' => '3',
       'PRODUCT_NAME' => '$(TARGET_NAME)', 'IPHONEOS_DEPLOYMENT_TARGET' => '16.0')
     c.build_settings.delete('CODE_SIGN_IDENTITY[sdk=iphoneos*]')
     c.build_settings.delete('ASSETCATALOG_COMPILER_APPICON_NAME')
+    c.build_settings['ASSETCATALOG_COMPILER_APPICON_NAME'] = 'AppIcon' if t == app
     c.build_settings.delete('ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME')
     c.build_settings['APPLICATION_EXTENSION_API_ONLY'] = 'YES' if t == ext
   end

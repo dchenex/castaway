@@ -23,6 +23,8 @@ enum SharedPhotos {
         try FileManager.default.moveItem(at: batch, to: arrived)
     }
 
+    static var areWaiting: Bool { arrived.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+
     /// Takes the photos that have arrived, in order. They become the app's own and leave the shared folder.
     static func collect() -> [URL] {
         guard let box, let arrived, FileManager.default.fileExists(atPath: arrived.path) else { return [] }

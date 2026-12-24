@@ -14,12 +14,17 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return stopWith("The TV page is missing from the app.")
         }
         let server = StreamServer(page: page, code: Shared.code)
-        let video = VideoPipeline(server: server)
+        // As many pixels as iOS hands over. It often shrinks the screen before this sees it.
+        let video = VideoPipeline(server: server, quality: .init(maxWidth: 3840, maxHeight: 2160, fps: 30, bitrate: 20_000_000))
         server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
         do {
-            let port = try server.start()
+            Shared.beat(viewers: 0) // tells the app to stay off the port
+            Handover.ask()
+            let port = try start(server)
             Shared.port = Int(port)
+            UsualTV.open(port: port, server: server)
         } catch {
+            Shared.clearBeat()
             return stopWith("Could not start sharing on this network (\(error)).")
         }
         self.server = server
@@ -30,6 +35,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
         timer.setEventHandler { [weak server] in Shared.beat(viewers: server?.viewerCount ?? 0) }
         timer.resume()
         heartbeat = timer
+    }
+
+    /// Waits a moment for the app to give up the usual port.
+    private func start(_ server: StreamServer) throws -> UInt16 {
+        for _ in 0..<15 {
+            if let port = try? server.start(first: Shared.usualPort, tries: 1) { return port }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return try server.start(first: Shared.usualPort)
     }
 
     override func broadcastFinished() {

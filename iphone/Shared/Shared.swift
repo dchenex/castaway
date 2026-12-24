@@ -2,7 +2,7 @@ import Foundation
 
 /// The few values the app and its broadcast extension pass to each other.
 enum Shared {
-    private static let defaults = UserDefaults(suiteName: Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String) ?? .standard
+    static let defaults = UserDefaults(suiteName: Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String) ?? .standard
 
     /// Four digits that the TV's address must end with, so others on the Wi-Fi cannot watch.
     static var code: String {
@@ -15,8 +15,13 @@ enum Shared {
         return code
     }
 
+    static func setCode(_ code: String) { defaults.set(code, forKey: "code") }
+
+    /// Tests use another port, because a simulated iPhone shares the Mac's.
+    static let usualPort = ProcessInfo.processInfo.environment["CASTAWAY_PORT"].flatMap(UInt16.init) ?? 8080
+
     static var port: Int {
-        get { defaults.object(forKey: "port") as? Int ?? 8080 }
+        get { defaults.object(forKey: "port") as? Int ?? Int(usualPort) }
         set { defaults.set(newValue, forKey: "port") }
     }
 
@@ -29,5 +34,19 @@ enum Shared {
     /// Number of TVs watching, or nil when nothing is being broadcast.
     static var viewers: Int? {
         Date().timeIntervalSince1970 - defaults.double(forKey: "beat") < 4 ? defaults.integer(forKey: "viewers") : nil
+    }
+}
+
+/// The app and the broadcast use the same port, so that a TV's page works with both. The broadcast asks the app to let go of it.
+enum Handover {
+    private static let name = CFNotificationName("\(Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String ?? "").handover" as CFString)
+    nonisolated(unsafe) private static var action: () -> Void = {}
+
+    static func ask() { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true) }
+
+    static func listen(_ new: @escaping () -> Void) {
+        action = new
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in Handover.action() },
+                                        name.rawValue, nil, .deliverImmediately)
     }
 }

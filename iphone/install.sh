@@ -1,0 +1,27 @@
+#!/bin/bash
+# Builds Castaway and puts it on a connected iPhone. Run on a Mac with Xcode, signed in to an Apple account
+# (Xcode > Settings > Accounts). With a free account, run it again every 7 days.
+#   iphone/install.sh          build and install
+#   iphone/install.sh check    only see whether it compiles, without an account or an iPhone
+set -euo pipefail
+cd "$(dirname "$0")"
+build() { xcodebuild -project ScreenToTV.xcodeproj -scheme ScreenToTV -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build "$@" build > build.log 2>&1 \
+  || { grep -E 'error:' build.log | sort -u || tail -40 build.log; echo "FAILED. Full log: $PWD/build.log"; exit 1; }; }
+if [ "${1:-}" = check ]; then
+  build CODE_SIGNING_ALLOWED=NO; grep -E 'warning:' build.log | sort -u | head -30 || true
+  APP=build/Build/Products/Release-iphoneos/ScreenToTV.app
+  for part in "" PlugIns/Broadcast.appex/ PlugIns/Share.appex/; do plutil -extract AppGroup raw "$APP/${part}Info.plist"; done
+  test -f "$APP/PlugIns/Broadcast.appex/tv.html" && test -f "$APP/tv.html" && test -f "$APP/Assets.car"
+  echo "PASSED: it compiles, and both extensions are inside."; exit 0
+fi
+TEAM=${TEAM:-$(defaults read com.apple.dt.Xcode 2>/dev/null | sed -nE 's/^ *teamID = "?([A-Z0-9]{10})"?;.*/\1/p' | sort -u | head -1)}
+[ -n "$TEAM" ] || { echo "No Apple account found. In Xcode, open Settings > Accounts and sign in, then run this again."; exit 1; }
+LIST=$(mktemp); xcrun devicectl list devices --json-output "$LIST" >/dev/null
+PHONE=${PHONE:-$(python3 -c 'import json,sys
+for d in json.load(open(sys.argv[1]))["result"]["devices"]:
+    if d.get("hardwareProperties", {}).get("platform") == "iOS" and d.get("connectionProperties", {}).get("pairingState") == "paired": print(d["identifier"]); break' "$LIST")}
+[ -n "$PHONE" ] || { echo "No iPhone found. Plug it in, unlock it and tap Trust."; exit 1; }
+echo "Building for team $TEAM"
+build -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="$TEAM"
+xcrun devicectl device install app --device "$PHONE" build/Build/Products/Release-iphoneos/ScreenToTV.app
+echo "Installed. The first time, allow it on the iPhone: Settings > General > VPN & Device Management."
