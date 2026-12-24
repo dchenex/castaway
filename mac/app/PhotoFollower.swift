@@ -1,5 +1,9 @@
+#if os(macOS)
 import AppKit
+#endif
+import CoreMedia
 import ImageIO
+import SwiftUI
 
 /// Shows the photo that is open in the browser, and black when none is.
 @MainActor
@@ -31,6 +35,11 @@ final class PhotoFollower: ObservableObject {
     var sound: FilmPlayer.Sound = { _, _, _ in }
     /// Whether a TV plays the sound of videos, so that the browser should not.
     var playsOnTV: () -> Bool = { false }
+
+    #if os(iOS)
+    /// What the extension in Safari reports about itself.
+    var noted: (String) -> Void = { _ in }
+    #endif
 
     private(set) var isOn = false
     private var link: PhotoLink?
@@ -65,6 +74,9 @@ final class PhotoFollower: ObservableObject {
             let old: Outdated? = version == BrowserExtension.version ? nil : isChromium ? .chromium : .firefox
             if old != outdated { outdated = old }
         }
+        #if os(iOS)
+        if case .note(let text) = message { noted(text); return "ok" }
+        #endif
         guard isOn else { return "off" }
         switch message {
         case .beat:
@@ -111,6 +123,9 @@ final class PhotoFollower: ObservableObject {
             if new == number { endFilm(); draw() }
         case .bytes(let data, let from): film?.bytes.deliver(data, from: from)
         case .want: break
+        #if os(iOS)
+        case .note: break
+        #endif
         }
         return "ok"
     }
@@ -187,6 +202,9 @@ final class PhotoFollower: ObservableObject {
     }
 }
 
+#if os(iOS)
+enum BrowserExtension { static let version: String? = nil } // it comes with the app, so it is never older
+#else
 /// The browsers that can run the extension, and how it gets into them.
 enum BrowserExtension {
     static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Castaway Extension", isDirectory: true)
@@ -221,3 +239,4 @@ enum BrowserExtension {
     /// Keeps a copy that was saved earlier in step with this version of the app.
     static func refresh() { if FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) { try? saveForChromium() } }
 }
+#endif

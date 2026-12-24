@@ -10,9 +10,10 @@ build() { xcodebuild -project ScreenToTV.xcodeproj -scheme ScreenToTV -configura
 if [ "${1:-}" = check ]; then
   build CODE_SIGNING_ALLOWED=NO; grep -E 'warning:' build.log | sort -u | head -30 || true
   APP=build/Build/Products/Release-iphoneos/ScreenToTV.app
+  for f in manifest.json worker.js page.js background.js read.js watch.js player.js icons/48.png; do test -f "$APP/PlugIns/SafariLink.appex/$f" || { echo "FAILED: $f is not in the Safari extension."; exit 1; }; done
   for part in "" PlugIns/Broadcast.appex/ PlugIns/Share.appex/; do plutil -extract AppGroup raw "$APP/${part}Info.plist"; done
   test -f "$APP/PlugIns/Broadcast.appex/tv.html" && test -f "$APP/tv.html" && test -f "$APP/Assets.car"
-  echo "PASSED: it compiles, and both extensions are inside."; exit 0
+  echo "PASSED: it compiles, and all three extensions are inside."; exit 0
 fi
 TEAM=${TEAM:-$(defaults read com.apple.dt.Xcode 2>/dev/null | sed -nE 's/^ *teamID = "?([A-Z0-9]{10})"?;.*/\1/p' | sort -u | head -1)}
 [ -n "$TEAM" ] || { echo "No Apple account found. In Xcode, open Settings > Accounts and sign in, then run this again."; exit 1; }

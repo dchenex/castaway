@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EDF77926EDF839FB34E61BA5"
+               BlueprintIdentifier = "1E7D2A620AA194DE3826C06A"
                BuildableName = "ScreenToTV.app"
                BlueprintName = "ScreenToTV"
                ReferencedContainer = "container:ScreenToTV.xcodeproj">

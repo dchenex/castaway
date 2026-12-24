@@ -1,3 +1,4 @@
+import Combine
 import PhotosUI
 import ReplayKit
 import SwiftUI
@@ -8,7 +9,8 @@ struct ScreenToTVApp: App {
 }
 
 struct ContentView: View {
-    @StateObject private var show = PhotoShow()
+    @StateObject private var show: PhotoShow
+    @StateObject private var safari: SafariShow
     @StateObject private var tvs = TVs(store: Shared.defaults)
     @State private var broadcast = Shared.viewers // TVs watching the whole screen, or nil when it is not shared
     @State private var arrivalsWait = false
@@ -16,6 +18,11 @@ struct ContentView: View {
     @State private var mustStop = false
     @Environment(\.scenePhase) private var phase
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    init() {
+        let show = PhotoShow()
+        _show = StateObject(wrappedValue: show); _safari = StateObject(wrappedValue: SafariShow(show))
+    }
 
     var body: some View {
         ScrollView {
@@ -27,6 +34,7 @@ struct ContentView: View {
                     TVList(tvs: tvs)
                     OtherTVs(canChangeCode: broadcast == nil) { show.restart() }
                 }
+                SafariSection(safari: safari)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Photos").font(.headline)
                     Text("In Google Photos, select photos, tap **Share** and pick **Castaway**. They open here and on your TV, up to 4K.")
@@ -51,10 +59,11 @@ struct ContentView: View {
             .padding(24)
         }
         .fullScreenCover(isPresented: Binding(get: { show.isOn }, set: { if !$0 { show.end() } })) { PhotoViewer(show: show, tvs: tvs) }
+        .onAppear { if ProcessInfo.processInfo.environment["CASTAWAY_SAFARI"] != nil { safari.start() } }
         .onAppear { Handover.listen { DispatchQueue.main.async { show.sleep(); refresh() } } }
         .onChange(of: phase) { now in
             if now == .active { refresh(); if Shared.usualPort == 8080 { tvs.start() } } // not in tests
-            else if now == .background { show.sleep(); tvs.stop() }
+            else if now == .background { if !safari.isOn { show.sleep() }; tvs.stop() }
         }
         .onChange(of: picked) { items in
             guard !items.isEmpty else { return }

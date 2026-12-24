@@ -19,7 +19,8 @@ final class PhotoShow: ObservableObject {
     private var sources: [Source] = []
     private var loading: [Int: Task<Void, Never>] = [:]
     private var part: CGRect?, whole: Picture?, isLoadingWhole = false // for zooming in
-    private var server: StreamServer?, video: VideoPipeline?
+    private(set) var server: StreamServer?, video: VideoPipeline?
+    var onReport: ([String: Double]) -> Void = { _ in } // what a TV says, from any thread
     private var showID = 0, attempts = 0, port: UInt16 = 0
 
     init() { SharedPhotos.empty() }
@@ -64,7 +65,8 @@ final class PhotoShow: ObservableObject {
                 if attempts >= 4 { problem = "Could not start on this network. Close Castaway and open it again." }
                 return
             }
-            let video = VideoPipeline(server: server, quality: .sharp)
+            let video = VideoPipeline(server: server, quality: .sharp, framed: true)
+            server.onReport = { [weak self] report in Task { @MainActor in self?.onReport(report) } }
             server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
             self.server = server; self.video = video; self.port = port
             Shared.port = Int(port); attempts = 0; problem = nil
