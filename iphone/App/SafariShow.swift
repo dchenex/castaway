@@ -75,7 +75,10 @@ final class SafariShow: ObservableObject {
         show.onReport = { [weak self, weak photos] report in
             photos?.report(report)
             if let still = report["still"] { self?.notes.add("TV: small copy up in \(Int(still)) ms, \(Self.state)") }
-            if let sharp = report["sharp"] { self?.notes.add("TV: sharp in \(Int(sharp)) ms, \(Self.state)") }
+            if let sharp = report["sharp"] {
+                let wait = Int((self?.show.video?.keyWait ?? 0) * 1000)
+                self?.notes.add("TV: sharp in \(Int(sharp)) ms, of which \(wait) ms compressing, \(Int(report["behind"] ?? 0)) ms behind, \(Self.state)")
+            }
         }
     }
 
