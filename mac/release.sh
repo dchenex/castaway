@@ -52,6 +52,22 @@ SWIFT
   sed -i '' 's/^\( *\)MenuBarExtra {/\1MenuBarExtra(isInserted: .constant(false)) {/' mac/app/App.swift
   if grep 'MenuBarExtra\|NSStatusBar' mac/app/*.swift | grep -v 'isInserted: .constant(false)'; then echo "FAILED: the test copy would show in the menu bar."; exit 1; fi
   grep -q 'init() { _ = hideTestWindows }' mac/app/App.swift || { echo "FAILED: could not hide the test copy's windows."; exit 1; }
+  # Nobody can click in a window that doesn't show, so signals press "Clear the TV" and "Stop". Only the test copy has this.
+  cat >> mac/app/Sharer.swift <<'SWIFT'
+
+private var testButtons: [DispatchSourceSignal] = []
+@MainActor private func addTestButtons(_ sharer: Sharer) {
+    let presses: [(Int32, @MainActor () -> Void)] = [(SIGUSR1, { sharer.clearTV() }), (SIGUSR2, { if sharer.isFollowing { sharer.stop() } else { sharer.follow() } })]
+    for (number, press) in presses {
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+        source.setEventHandler { MainActor.assumeIsolated { press() } }
+        source.resume(); testButtons.append(source)
+    }
+}
+SWIFT
+  sed -i '' 's/^        picker\.isActive = true$/&; addTestButtons(self)/' mac/app/Sharer.swift
+  grep -q 'isActive = true; addTestButtons(self)' mac/app/Sharer.swift || { echo "FAILED: could not add the test copy's buttons."; exit 1; }
   BUILD=$BUILD mac/app/build.sh > "$WORK/test-build.log" 2>&1 & local copy=$!
   wait $real || { grep -E 'error:|failed' "$WORK/build.log" || tail -30 "$WORK/build.log"; echo "FAILED to compile. Full log: $WORK/build.log"; exit 1; }
 
@@ -75,7 +91,7 @@ SWIFT
   node mac/app/Tests/tv.js "${feed[@]}" > "$WORK/0.log" 2>&1 & jobs+=($!)
   node mac/app/Tests/sharp.js "${feed[@]}" > "$WORK/1.log" 2>&1 & jobs+=($!)
   node mac/app/Tests/sharp.js "${feed[@]}" photo > "$WORK/2.log" 2>&1 & jobs+=($!)
-  node mac/app/Tests/follow.js mac/extension 4821 > "$WORK/3.log" 2>&1 & jobs+=($!)
+  BUTTONS=1 node mac/app/Tests/follow.js mac/extension 4821 > "$WORK/3.log" 2>&1 & jobs+=($!)
   if [ -f mac/app/Tests/look.sh ]; then mac/app/Tests/look.sh colours; else echo "not in this version"; fi > "$WORK/4.log" 2>&1 & jobs+=($!)
   for i in "${!jobs[@]}"; do step "${names[$i]}" wait "${jobs[$i]}"; cat "$WORK/$i.log"; done
   [ $failed = 0 ] || { echo "Not every test passed, so this build can't be published."; exit 1; }

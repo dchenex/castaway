@@ -173,6 +173,24 @@ async function startZen(at) {
     const colour = await late.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(document.getElementById('still'), 400, 400, 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; });
     assert(colour[2] > 150 && colour[0] < 50, `a page opened meanwhile must show the last photo, not ${colour}`); await late.close(); console.log('a page opened meanwhile shows the last photo');
     await page.evaluate(() => go('A')); await expect('A sharp', 'another one takes its place');
+    if (process.env.BUTTONS) { // only for the test copy that release.sh makes, where signals press the buttons; they would close any other app
+      const press = (name) => execSync(`pkill -${name} -x CastawayTest`), stays = async (want, what, ms = 6000) => { for (const from = Date.now(); Date.now() - from < ms;) { assert.equal(await seen(), want, what); await tv.waitForTimeout(50); } console.log(`${what}: ${want} for ${ms / 1000} s`); };
+      const clear = () => press('USR1'), stopOrFollow = () => press('USR2');
+      clear(); await expect('black', 'clear: a photo that is open'); await stays('black', 'clear: it stays off while still open');
+      await page.evaluate(() => zoom(-50, -50)); await stays('black', 'clear: also when zoomed', 2500); await page.evaluate(() => zoom()); await stays('black', 'clear: and zoomed out', 1500);
+      await page.evaluate(() => go('')); await stays('black', 'clear: back to the grid', 5000);
+      await page.evaluate(() => go('A')); await expect('A sharp', 'clear: the same photo opened again');
+      await page.evaluate(() => go('')); await stays('A sharp', 'clear: the grid keeps it', 4500); clear(); await expect('black', 'clear: a photo that was kept'); await stays('black', 'clear: it stays off in the grid', 5000);
+      await page.evaluate(() => go('C')); await expect('C sharp', 'clear: the next photo opened');
+      clear(); await expect('black', 'clear: again'); await page.evaluate(() => go('B')); await expect('B sharp', 'clear: swiping on from the cleared one');
+      await page.evaluate(() => film()); await expect('A', 'clear: a video starts'); clear(); await expect('black', 'clear: a video that plays'); await stays('black', 'clear: the video stays off');
+      if (session.muted) assert.equal(await session.muted(), false, 'clear: the Mac plays the sound of a cleared video');
+      await page.evaluate(() => go('C')); await expect('C sharp', 'clear: a photo after the cleared video');
+      stopOrFollow(); await expect('black', 'stop: a photo that is open'); await page.evaluate(() => go('B')); await stays('black', 'stop: another photo opened');
+      stopOrFollow(); await expect('B sharp', 'stop: following again shows what is open');
+      await page.evaluate(() => film()); await expect('A', 'stop: a video starts'); stopOrFollow(); await expect('black', 'stop: a video that plays'); await stays('black', 'stop: the video stays off');
+      stopOrFollow(); await page.evaluate(() => go('A')); await expect('A sharp', 'stop: a photo after following again');
+    }
     if (session.muted) { // with sound switched off; the TV page comes back by itself after the app restarts
       const restart = (sound) => execSync(`pkill -x WiFiScreenShare; sleep 2; defaults write com.example.wifiscreenshare sendsSound -bool ${sound}; open /tmp/try/Castaway.app`);
       const again = tv.waitForRequest(/\/stream\?/, { timeout: 15000 }); await page.evaluate(() => setTimeout(() => go('B'), 1000)); restart(false); await again; // the page keeps its photo up meanwhile, but another is open by now
