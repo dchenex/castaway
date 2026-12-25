@@ -6,3 +6,4 @@ build/
 mac/app/build/
 build-sim/
 sim.log
+iphone/build.log

@@ -1,40 +1,29 @@
 # Castaway (iPhone and iPad)
 
-Streams your iPhone's screen and app sound to a TV's web browser over Wi-Fi.
-No AirPlay, no computer while streaming, and nothing to install on the TV.
+Shows the photo you open in Google Photos in Safari on a TV, over your own Wi-Fi. No AirPlay, no Google Cast, and no computer while streaming.
 
-**Status:** first version. Scaling, rotation, compression, sound and streaming are tested
-on a Mac against a simulated TV. Recording a real iPhone's screen has not been tried yet.
+**Status:** works on a real iPhone with a free Apple account (December 2026).
 
-## Put it on your iPhone (once)
+## Put it on your iPhone
 
-You need a Mac with Xcode, and iOS 16 or newer on the phone.
+You need a Mac with Xcode, and iOS 16.4 or newer on the phone.
 
-1. In `Config.xcconfig`, change `APP_ID` to something unique, like
-   `com.yourname.screentotv`.
-2. Open `ScreenToTV.xcodeproj`. Under Signing & Capabilities, choose your team for
-   both targets, **ScreenToTV** and **Broadcast**.
-3. Plug in the iPhone, select it at the top of Xcode, and press Run. If asked, turn on
-   Developer Mode on the phone and trust your developer certificate in Settings.
+1. In Xcode, open Settings > Accounts and sign in with your Apple account. A free one will do.
+2. Plug in the iPhone, tap Trust, and turn on Settings > Privacy & Security > Developer Mode.
+3. Run `iphone/install.sh`.
+4. The first time, allow the app on the iPhone under Settings > General > VPN & Device Management.
+5. In Settings > Apps > Safari > Extensions > Castaway, turn it on and allow all websites. Castaway says so when it is off.
 
-With a free Apple account the app stops opening after 7 days; press Run again to renew.
-The simulator cannot broadcast the screen, so use a real device.
-
-## Use it
-
-1. Open the app, tap **Share my whole screen**, then **Start Broadcast**.
-2. Open the address shown in the TV's web browser, code included
-   (like `http://192.168.1.20:8080/4821`), and press OK.
-3. Switch to whatever you want to show. To stop, tap the red recording indicator.
-
-To show photos, tap **Show photos from this device**, or share them to Castaway from another app. They go to the
-TV as pictures, never as video, in the size the TV draws in, up to 4K. Swiping on the phone changes the TV.
-
-Protected video, such as Netflix, usually appears black.
+With a free Apple account the app stops opening after 7 days; run `install.sh` again to renew it.
 
 ## How it is organised
 
-- `App`: the screen you see on the phone, and showing photos.
-- `Broadcast`: runs while sharing; captures, turns and compresses the picture.
-- `StreamCore`: the small web server, the live video format and the TV page.
-- `Tests/run.sh`: plays the stream in a real browser, without an iPhone.
+- `App`: what you see on the phone. It serves the TV itself while it is open.
+- `SafariLink`: the Safari extension. It uses the scripts of `../mac/extension`, with a few of its own.
+- `Broadcast/SampleAudio.swift`: only used by the Mac app. Sharing the whole screen and the share sheet were removed in 0.4,
+  because they need an app group, which Apple did not give a free account.
+- `TV`: finds LG TVs by trying each address, because iOS reserves asking the whole network at once. Opening the page
+  on them is `../mac/app/TVs.swift`, shared with the Mac app.
+- `StreamCore` and `Video`: the small web server, the live video format, the TV page and the compression, shared with the Mac app.
+- `Tests/run.sh`: plays the stream in a real browser, without an iPhone. `Tests/simulator.sh`: runs the app in a simulator.
+- `Tools/make_project.rb`: makes the Xcode project again after adding files.
