@@ -159,8 +159,11 @@ final class Sharer: NSObject, ObservableObject {
     }
 
     private func fail(_ error: Error) {
+        let old = stream
         stream = nil
         feed?.pause()
+        if !isFollowing { photos.blacken() } // sharing also ends from the macOS menu or with the window; its last picture must not stay up
+        if let old { Task { try? await old.stopCapture() } }
         let error = error as NSError
         if error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userDeclined.rawValue {
             needsPermission = true

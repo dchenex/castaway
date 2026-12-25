@@ -68,7 +68,7 @@ const publishTvs = () => send(sender, {
 function revealAddress(msg, ip) {
   if (!ip) return msg;
   const fix = (s) => s.replace(/[0-9a-f-]{36}\.local/gi, ip);
-  if (msg.candidate && msg.candidate.candidate) msg.candidate.candidate = fix(msg.candidate.candidate);
+  if (msg.candidate && typeof msg.candidate.candidate === 'string') msg.candidate.candidate = fix(msg.candidate.candidate);
   if (typeof msg.sdp === 'string') msg.sdp = fix(msg.sdp);
   return msg;
 }
@@ -143,7 +143,8 @@ function sendFile(res, name, type) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try { url = new URL(req.url, 'http://x'); } catch { return fail(res, 400); } // such as "//"
   if (req.method === 'POST' && url.pathname === '/signal') return handleSignal(req, res);
   if (req.method !== 'GET') return fail(res, 405);
   if (url.pathname === '/events') return handleEvents(req, res, url);

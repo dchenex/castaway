@@ -1,8 +1,9 @@
-import CoreMedia
+import ImageIO
 import PhotosUI
 import SwiftUI
 
-/// Serves the TV from the app itself while photos are open, and sends whichever one is on the phone.
+/// Serves the TV from the app itself while photos are open, and sends whichever one is on the phone. As a picture, never as
+/// video, which TVs make brighter and sharper than it is.
 @MainActor
 final class PhotoShow: ObservableObject {
     enum Source: Sendable { case file(URL), library(PhotosPickerItem) }
@@ -18,8 +19,8 @@ final class PhotoShow: ObservableObject {
 
     private var sources: [Source] = []
     private var loading: [Int: Task<Void, Never>] = [:]
-    private var server: StreamServer?, video: VideoPipeline?
-    private var drawing = 0, showID = 0
+    private var server: StreamServer?
+    private var drawing = 0, showID = 0, sentLarge = true // whether the photo on the TV went out in 4K too
     private var timer: Timer?
 
     init() { SharedPhotos.empty() }
@@ -54,21 +55,23 @@ final class PhotoShow: ObservableObject {
                 guard let page = Bundle.main.url(forResource: "tv", withExtension: "html") else { throw CocoaError(.fileNoSuchFile) }
                 let server = StreamServer(page: try Data(contentsOf: page), code: Shared.code, maxBacklog: 16_000_000)
                 Shared.port = Int(try server.start())
-                let video = VideoPipeline(server: server, quality: .sharp)
-                server.onNeedsKeyFrame = { [weak video] in video?.requestKeyFrame() }
-                self.server = server; self.video = video; problem = nil
+                self.server = server; problem = nil
             } catch { problem = "Could not reach the network: \(error)" }
-            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in if let self { self.viewers = self.server?.viewerCount ?? 0 } }
-            }
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor in self?.check() } }
         }
         showCurrent()
     }
 
+    private func check() {
+        viewers = server?.viewerCount ?? 0
+        if !sentLarge, server?.drawsLarge == true, let photo = loaded[index] { send(photo.picture) } // a TV that gains from 4K has joined since
+    }
+
     func sleep() {
         timer?.invalidate(); timer = nil
-        video?.stop(); server?.stop()
-        video = nil; server = nil; viewers = 0
+        drawing += 1; sentLarge = true
+        server?.stop(); server = nil; viewers = 0
     }
 
     private func showCurrent() {
@@ -103,12 +106,16 @@ final class PhotoShow: ObservableObject {
     }
 
     private func send(_ picture: Picture) {
-        drawing += 1
+        drawing += 1; sentLarge = true
         let id = drawing
         Task {
-            let frame = await Task.detached(priority: .userInitiated) { PhotoRenderer.compose(picture) }.value
-            guard id == drawing, let frame else { return }
-            video?.capture(frame.buffer, orientation: .up, time: CMClockGetTime(CMClockGetHostTimeClock()))
+            let copy = await Task.detached(priority: .userInitiated) { PhotoRenderer.still(picture) }.value
+            guard id == drawing, let server, let copy else { return } // another photo is open by now
+            server.sendStill(copy, id: UInt32(truncatingIfNeeded: id))
+            guard server.drawsLarge else { sentLarge = false; return }
+            let large = await Task.detached(priority: .userInitiated) { PhotoRenderer.still(picture, large: true) }.value
+            guard id == drawing, let large else { return }
+            self.server?.sendStill(large, id: UInt32(truncatingIfNeeded: id))
         }
     }
 }

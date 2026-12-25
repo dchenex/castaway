@@ -1,11 +1,9 @@
 import CoreGraphics
-import CoreVideo
 import Foundation
 import ImageIO
 
 /// Pictures passed between background work and the window. CGImage never changes once made.
 struct Picture: @unchecked Sendable { let image: CGImage }
-struct Frame: @unchecked Sendable { let buffer: CVPixelBuffer }
 
 /// Draws photos onto a 4K canvas from their original files.
 enum PhotoRenderer {
@@ -58,7 +56,7 @@ enum PhotoRenderer {
         canvas.draw(image, in: CGRect(x: at.minX, y: Double(height) - at.maxY, width: at.width, height: at.height)) // counted from the bottom
     }
 
-    /// The picture for the TV as a JPEG file: in 1080p, which is what most TVs draw pages in, `large` in 4K,
+    /// The picture for the TV as a JPEG file: the photo, or the part zoomed in on, on black. Without a photo, only black. In 1080p, which is what most TVs draw pages in, `large` in 4K,
     /// or `small` for photos that fly past. `quickly` is for while zooming.
     static func still(_ photo: Picture?, part: CGRect? = nil, large: Bool = false, small: Bool = false, quickly: Bool = false) -> Data? {
         let share = large ? 1 : small ? 4 : 2, quickly = quickly || small
@@ -69,25 +67,5 @@ enum PhotoRenderer {
         guard let image = canvas.makeImage(), let writer = CGImageDestinationCreateWithData(file, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(writer, image, [kCGImageDestinationLossyCompressionQuality: quickly ? 0.85 : 0.95] as [CFString: Any] as CFDictionary)
         return CGImageDestinationFinalize(writer) ? file as Data : nil
-    }
-
-    /// The picture for the TV: the photo, or the part zoomed in on, on black. Without a photo, only black.
-    static func compose(_ photo: Picture?, part: CGRect? = nil, quickly: Bool = false) -> Frame? {
-        var made: CVPixelBuffer?
-        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
-                            [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &made)
-        guard let buffer = made else { return nil }
-        for (key, value) in [(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2),
-                             (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB),
-                             (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2)] {
-            CVBufferSetAttachment(buffer, key, value, .shouldPropagate)
-        }
-        CVPixelBufferLockBaseAddress(buffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let canvas = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
-                                     bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: sRGB, bitmapInfo: layout) else { return nil }
-        draw(photo, part, on: canvas, quickly ? .low : .high)
-        canvas.flush()
-        return Frame(buffer: buffer)
     }
 }

@@ -61,16 +61,11 @@ if photoTest {
     precondition(CGImageDestinationFinalize(writer))
     CVPixelBufferUnlockBaseAddress(raw, [])
     let started = Date()
-    phone = PhotoRenderer.compose(PhotoRenderer.load(CGImageSourceCreateWithData(file, nil)!)!)!.buffer
-    // Reports what each stage holds, so a blank picture can be traced.
-    CVPixelBufferLockBaseAddress(phone, .readOnly)
-    let out = CVPixelBufferGetBaseAddress(phone)!.assumingMemoryBound(to: UInt32.self), outRow = CVPixelBufferGetBytesPerRow(phone) / 4
-    let decoded = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(file, nil)!, 0, nil)!
-    let report = String(format: "file %d bytes, %dx%d; canvas top-left %08x, top-right %08x, lines %08x %08x\n", file.length, decoded.width, decoded.height,
-                        out[20 * outRow + 20], out[20 * outRow + 3820], out[850 * outRow + 1800], out[850 * outRow + 1801])
-    CVPixelBufferUnlockBaseAddress(phone, .readOnly)
-    FileHandle.standardError.write(Data(report.utf8))
+    let copy = PhotoRenderer.still(PhotoRenderer.load(CGImageSourceCreateWithData(file, nil)!), large: true)! // photos go out as pictures
     FileHandle.standardError.write(Data(String(format: "photo prepared in %.2f s\n", Date().timeIntervalSince(started)).utf8))
+    server.sendStill(copy, id: 1)
+    Thread.sleep(forTimeInterval: 60)
+    exit(0)
 }
 
 let turns: [CGImagePropertyOrientation] = [.up, .right, .left, .down]

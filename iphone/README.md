@@ -22,16 +22,19 @@ The simulator cannot broadcast the screen, so use a real device.
 
 ## Use it
 
-1. Open the app, tap **Share my screen**, then **Start Broadcast**.
+1. Open the app, tap **Share my whole screen**, then **Start Broadcast**.
 2. Open the address shown in the TV's web browser, code included
    (like `http://192.168.1.20:8080/4821`), and press OK.
 3. Switch to whatever you want to show. To stop, tap the red recording indicator.
+
+To show photos, tap **Show photos from this device**, or share them to Castaway from another app. They go to the
+TV as pictures, never as video, in the size the TV draws in, up to 4K. Swiping on the phone changes the TV.
 
 Protected video, such as Netflix, usually appears black.
 
 ## How it is organised
 
-- `App`: the screen you see on the phone.
+- `App`: the screen you see on the phone, and showing photos.
 - `Broadcast`: runs while sharing; captures, turns and compresses the picture.
 - `StreamCore`: the small web server, the live video format and the TV page.
 - `Tests/run.sh`: plays the stream in a real browser, without an iPhone.

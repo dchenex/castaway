@@ -30,8 +30,17 @@ const assert = require('assert');
   };
   try {
     if (mode === 'photo') { // the camera file lies on its side; the red corner must end up top right
-      const seen = await watch(); console.log('photo', seen);
-      assert.equal(seen.size, '3840x2160'); assert(seen.contrast > 150, 'one-pixel lines must survive'); assert.equal(seen.red, 'top-right');
+      const tv = await browser.newPage(); await tv.goto(`http://127.0.0.1:${port}/4821`);
+      await tv.waitForFunction(() => document.getElementById('still').naturalWidth, null, { timeout: 25000 });
+      const seen = await tv.evaluate(() => {
+        const s = document.getElementById('still'), c = document.createElement('canvas'); c.width = 100; c.height = 40; const g = c.getContext('2d');
+        g.drawImage(s, 1800, 850, 100, 1, 0, 0, 100, 1); const d = g.getImageData(0, 0, 100, 1).data; let sum = 0;
+        for (let i = 0; i < 99; i++) sum += Math.abs(d[i * 4] - d[i * 4 + 4]);
+        g.drawImage(s, 0, 0, 40, 40);
+        const red = [['top-left', 3, 3], ['top-right', 36, 3], ['bottom-left', 3, 36], ['bottom-right', 36, 36]].filter((k) => { const p = g.getImageData(k[1], k[2], 1, 1).data; return p[0] > 180 && p[2] < 80; }).map((k) => k[0]).join();
+        return { red, size: `${s.naturalWidth}x${s.naturalHeight}`, contrast: Math.round(sum / 99), video: !!document.querySelector('video') };
+      });
+      console.log('photo', seen); assert(!seen.video, 'a photo is never video'); assert.equal(seen.size, '3840x2160'); assert(seen.contrast > 150, 'one-pixel lines must survive'); assert.equal(seen.red, 'top-right');
       return console.log('PASS');
     }
     const full = await watch(); console.log('4K TV', full);

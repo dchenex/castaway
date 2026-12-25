@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const assert = require('assert'), http = require('http'), path = require('path');
 const [bin, page, a, b, shots] = process.argv.slice(2);
-const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode); r.destroy(); }).on('error', no));
+const get = (u, localAddress) => new Promise((ok, no) => http.get(u, { localAddress }, (r) => { ok(r.statusCode); r.destroy(); }).on('error', no));
 (async () => {
   const srv = spawn(bin, [page, a, b], { stdio: ['ignore', 'pipe', 'inherit'] });
   let said = ''; srv.stdout.on('data', (d) => { said += d; });
@@ -80,6 +80,16 @@ const get = (u) => new Promise((ok, no) => http.get(u, (r) => { ok(r.statusCode)
     srv.kill('SIGCONT'); for (let i = 0; i < 50; i++) { await tv.waitForTimeout(100); assert(await covers(tv), 'and when it is back'); }
     srv.kill('SIGSTOP'); await panel(false); srv.kill('SIGCONT'); await panel(true); console.log('reconnected by itself');
     assert.equal(await get(`${base}/etc/passwd`), 404);
+    if (process.platform === 'linux') { // where this computer has more than one address of its own
+      const other = '127.0.0.2'; // someone guesses, while a TV keeps saying the right code
+      for (let i = 0; i < 5; i++) { assert.equal(await get(`${base}/stream?code=1111`, other), 403); assert.equal(await get(`${base}/report?code=4821`), 204); }
+      assert.equal(await get(`${base}/stream?code=4821`, other), 429, 'the TV must not help the one who guesses');
+      assert.equal(await get(`${base}/report?code=4821`), 204, 'and must not be locked out for it');
+      // The same from ever more addresses.
+      const answers = []; for (let i = 0; i < 60; i++) answers.push(await get(`${base}/stream?code=1111`, `127.0.1.${i + 1}`));
+      assert(answers[0] === 403 && answers.at(-1) === 429, 'new addresses must not give more guesses for ever');
+      assert.equal(await get(`${base}/report?code=4821`), 204, 'a TV that is known stays welcome'); console.log('guessing locks out only the one who guesses');
+    }
     for (let i = 0; i < 5; i++) assert.equal(await get(`${base}/stream?code=1111`), 403);
     assert.equal(await get(`${base}/stream?code=4821`), 429, 'guessing must lock out');
     await tv.waitForTimeout(1500); assert(await covers(tv), 'the TV already watching is not cut off');

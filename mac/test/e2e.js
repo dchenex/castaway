@@ -54,6 +54,12 @@ const picture = (p) => p.evaluate(() => {
     assert.equal(await status(`${PC}/signal`, { origin: 'http://evil.example' }, JSON.stringify({ to: code, type: 'bye' })), 403);
     assert.equal(await status(`${PC}/events?role=sender`, { host: 'evil.example' }), 403);
     assert.equal(await status(`${PC}/../server.js`), 404);
+    // Nor may nonsense from them stop the app.
+    assert.equal(await status(`${TV}//`), 400);
+    const id = 'ab'.repeat(16), stay = http.get(`${TV}/events?role=tv&id=${id}`); stay.on('error', () => {});
+    await new Promise((r) => stay.on('response', (x) => x.once('data', r)));
+    for (const candidate of [{ candidate: 1 }, { candidate: {} }, 1, null]) assert.equal(await status(`${TV}/signal`, {}, JSON.stringify({ id, type: 'candidate', candidate })), 204);
+    stay.destroy(); assert.equal(await status(`${TV}/`), 200, 'it must still be running');
     // A TV that leaves disappears from the list.
     await tv.close(); await pick.waitFor({ state: 'detached', timeout: 12000 });
     assert.deepEqual(errors, []);

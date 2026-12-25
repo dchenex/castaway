@@ -1,6 +1,7 @@
 // Measures what this app does to a picture on its way to the TV: scaling first, then the video encoder. No windows.
 // look colours         only checks that greys and colours arrive as they left, and fails if not.
-// look [photo file]    prints numbers, and writes what went in and what came out as PNG crops into the current folder.
+// look                 prints numbers too, and writes what came out as PNG crops into the current folder.
+// Photos go to the TV as JPEG files. Only screens and videos go through the encoder.
 import AVFoundation
 import ImageIO
 
@@ -22,11 +23,25 @@ func fill(_ c: CGContext, _ r: Int, _ g: Int, _ b: Int, _ x: Int, _ y: Int, _ w:
     c.setFillColor(CGColor(colorSpace: sRGB, components: [CGFloat(r) / 255, CGFloat(g) / 255, CGFloat(b) / 255, 1])!)
     c.fill(CGRect(x: x, y: c.height - y - h, width: w, height: h))
 }
-/// The usual way in: a file, as the browser delivers it, then the app's own reading and composing.
+/// What the TV gets of a photo: from a file, as the browser delivers it, through the app's own reading and drawing. In 4K.
 func composed(_ image: CGImage) -> CVPixelBuffer {
     let file = NSMutableData(), writer = CGImageDestinationCreateWithData(file, "public.png" as CFString, 1, nil)!
     CGImageDestinationAddImage(writer, image, nil); CGImageDestinationFinalize(writer)
-    return PhotoRenderer.compose(PhotoRenderer.load(CGImageSourceCreateWithData(file, nil)!))!.buffer
+    let copy = PhotoRenderer.still(PhotoRenderer.load(CGImageSourceCreateWithData(file, nil)!), large: true)!
+    return buffer(CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(copy as CFData, nil)!, 0, nil)!)
+}
+/// The same picture as a screen would arrive.
+func buffer(_ image: CGImage) -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &made)
+    let b = made!
+    for (key, value) in [(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2), (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB),
+                         (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2)] { CVBufferSetAttachment(b, key, value, .shouldPropagate) }
+    CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
+    let c = CGContext(data: CVPixelBufferGetBaseAddress(b), width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: sRGB,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+    c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return b
 }
 func luma(_ b: CVPixelBuffer) -> Planes { // from RGB, by the rule HD and 4K video use (BT.709)
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
@@ -171,7 +186,7 @@ func throughTheStream(_ picture: CVPixelBuffer, _ name: String, port first: UInt
     return (one!, planes(last!))
 }
 
-// 0. Colours, for every kind of picture the app sends. A photo arrives as RGB; screens and videos as video, with labels.
+// 0. Colours, for every kind of picture the app sends. A photo goes out as a JPEG file; screens and videos as video, with labels.
 let shades = [(26, 26, 26), (77, 77, 77), (104, 104, 104), (160, 160, 160), (128, 90, 70), (70, 110, 150), (200, 60, 50), (255, 255, 255)]
 func video(_ c: (Int, Int, Int), _ kr: Double, _ kb: Double) -> [Double] {
     let r = Double(c.0), g = Double(c.1), b = Double(c.2), y = kr * r + (1 - kr - kb) * g + kb * b
@@ -193,13 +208,16 @@ func checkColours() -> Bool {
     let p709 = kCVImageBufferColorPrimaries_ITU_R_709_2, m709 = kCVImageBufferYCbCrMatrix_ITU_R_709_2, t709 = kCVImageBufferTransferFunction_ITU_R_709_2
     let photo = composed(drawn(1920, 1080) { c in for (i, s) in shades.enumerated() { fill(c, s.0, s.1, s.2, i * 240, 0, 240, 1080) } })
     let kinds: [(String, CVPixelBuffer, Double)] = [ // and how many levels it may be off
-        ("a photo", photo, 2),
         ("a screen", labelled(p709, kCVImageBufferTransferFunction_sRGB, m709, 0.2126, 0.0722), 2),
         ("an HD video", labelled(p709, t709, m709, 0.2126, 0.0722), 2),
         ("a small video, BT.601", labelled(kCVImageBufferColorPrimaries_SMPTE_C, t709, kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114), 2),
         ("a phone video, BT.2020 HLG", labelled(kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593), 2),
     ]
-    var good = true
+    let inPhoto = luma(photo)
+    var photoOff = 0.0
+    for (i, s) in shades.enumerated() { photoOff = max(photoOff, abs(mean(inPhoto.y, W, i * 480 + 120, H / 3, 200, 200) - video(s, 0.2126, 0.0722)[0])) }
+    var good = photoOff <= 2
+    line("\(good ? "ok" : "FAIL") a photo: brightness at most \(f(photoOff)) off")
     for (i, (name, picture, limit)) in kinds.enumerated() {
         let p = throughTheStream(picture, "colours-\(i)", port: 8640 + UInt16(i) * 5, seconds: 1).first
         let got = (0..<8).map { k in [mean(p.y, p.w, (k * 240 + 60) * p.w / 1920, p.h / 3, 100, 100), mean(p.cb, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50), mean(p.cr, p.w / 2, (k * 240 + 60) * p.w / 3840, p.h / 6, 50, 50)] }
@@ -235,7 +253,7 @@ let chart = drawn(W, H) { c in
     for (i, s) in steps.enumerated() { fill(c, s.0, s.0, s.0, i * 1280, 800, 640, 600); fill(c, s.1, s.1, s.1, i * 1280 + 640, 800, 640, 600) }
     for (i, gap) in [2, 4, 8].enumerated() { for x in stride(from: i * 1280 + 100, to: i * 1280 + 1180, by: gap) { fill(c, 235, 235, 235, x, 1500, gap / 2, 500) } }
 }
-let before = composed(chart), source = luma(before), coded = throughTheStream(before, "chart", port: 8600)
+let before = buffer(chart), source = luma(before), coded = throughTheStream(before, "chart", port: 8600)
 for (when, p) in [("first", coded.first), ("settled", coded.settled)] {
     line("chart, \(when): \(p.w)x\(p.h), PSNR \(f(psnr(source, p))) dB, detail \(f(detail(p) / detail(source) * 100))% of what went in")
     line("  greys, wanted then got: " + (0..<16).map { "\(f(mean(source.y, W, $0 * 240 + 60, 100, 120, 200), 0))/\(f(mean(p.y, W, $0 * 240 + 60, 100, 120, 200)))" }.joined(separator: " "))
@@ -255,23 +273,4 @@ for (when, p) in [("first", coded.first), ("settled", coded.settled)] {
     save(p, "chart-\(when).png", 600, 960, 100, 60, enlarged: 8)
 }
 
-// 3. The encoder, with a real photo.
-let folder = "/System/Library/Desktop Pictures"
-let given = CommandLine.arguments.dropFirst().first ?? (FileManager.default.subpaths(atPath: folder) ?? []).sorted()
-    .first { ($0.hasSuffix(".heic") || $0.hasSuffix(".jpg")) && !$0.hasPrefix(".") && !$0.contains("Solid") }.map { folder + "/" + $0 }
-if let given, let file = CGImageSourceCreateWithURL(URL(fileURLWithPath: given) as CFURL, nil), let photo = PhotoRenderer.load(file) {
-    let before = PhotoRenderer.compose(photo)!.buffer, source = luma(before), coded = throughTheStream(before, "photo", port: 8620)
-    line("photo: \(URL(fileURLWithPath: given).lastPathComponent), \(photo.image.width)x\(photo.image.height)")
-    // The busiest part, where trouble shows most.
-    var spot = (x: 0, y: 0, busy: 0.0)
-    for y in stride(from: 0, to: H - 200, by: 200) { for x in stride(from: 0, to: W - 320, by: 320) {
-        var sum = 0.0; for j in stride(from: y + 1, to: y + 199, by: 4) { for i in stride(from: x + 1, to: x + 319, by: 4) { sum += Double(abs(Int(source.y[j * W + i]) - Int(source.y[j * W + i - 1]))) } }
-        if sum > spot.busy { spot = (x, y, sum) }
-    } }
-    save(source, "photo-before.png", spot.x, spot.y, 320, 200)
-    for (when, p) in [("first", coded.first), ("settled", coded.settled)] {
-        line("photo, \(when): PSNR \(f(psnr(source, p))) dB, detail \(f(detail(p) / detail(source) * 100))% of what went in")
-        save(p, "photo-\(when).png", spot.x, spot.y, 320, 200)
-    }
-} else { line("photo: none could be read at \(given ?? folder)") }
 line("DONE")

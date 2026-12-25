@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Castaway: Google Photos",
-  "version": "0.16",
+  "version": "0.17",
   "description": "Shows the photo you have open in Google Photos on your TV, through the Castaway app on this Mac.",
   "icons": {
     "16": "icons/16.png",

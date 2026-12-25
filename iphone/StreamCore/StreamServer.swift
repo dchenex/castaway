@@ -31,7 +31,20 @@ final class StreamServer {
     private var setup: [Data] = []
     private var kept: Data?, keptID: UInt32 = 0 // the picture that covers the video, for TVs that join later
     private var oldApps = 0, stopped = false
-    private var connections = 0, wrongCodes = 0, lockedUntil = Date.distantPast
+    private var connections = 0
+    /// Wrong codes, counted for each address, so that nobody can lock out someone else's TV.
+    private struct Guesses {
+        var wrong = 0, locks = 0, until = Date.distantPast
+        /// Every `limit` wrong codes lock for 30 seconds, then twice as long each time, up to 16 minutes.
+        mutating func add(limit: Int) {
+            wrong += 1
+            guard wrong >= limit else { return }
+            until = Date().addingTimeInterval(30 * Double(1 << min(locks, 5))); wrong = 0; locks += 1
+        }
+    }
+    private var guesses: [UInt32: Guesses] = [:]
+    private var allGuesses = Guesses() // of everyone together, against someone who keeps changing address
+    private var known: Set<UInt32> = [] // addresses that have had the right code. `allGuesses` does not lock them out
     private var listener: Int32 = -1
 
     /// The Android TV app, for installing from this server. Set it before `start`.
@@ -198,7 +211,7 @@ final class StreamServer {
         let fields = parts.count > 1 ? parts[1].split(separator: "&").map(String.init) : []
         if path == "/stream" { return stream(fd, fields, isAndroidApp) }
         if path == "/report" {
-            lock.lock(); let refusal = refusal(fields); lock.unlock()
+            let from = Self.address(fd); lock.lock(); let refusal = refusal(fields, from); lock.unlock()
             if let refusal { return reply(fd, refusal) }
             var report: [String: Double] = [:]
             for field in fields {
@@ -217,12 +230,19 @@ final class StreamServer {
     }
 
     /// Why a request may not go on, if so. Hold `lock`.
-    private func refusal(_ fields: [String]) -> String? {
-        if Date() < lockedUntil { return "429 Too Many Requests" }
-        if fields.contains("code=\(code)") { wrongCodes = 0; return nil }
-        wrongCodes += 1
-        if wrongCodes >= 5 { wrongCodes = 0; lockedUntil = Date().addingTimeInterval(30) } // stops code guessing
+    private func refusal(_ fields: [String], _ from: UInt32) -> String? {
+        let now = Date()
+        if now < guesses[from]?.until ?? .distantPast || !known.contains(from) && now < allGuesses.until { return "429 Too Many Requests" }
+        if fields.contains("code=\(code)") { guesses[from] = nil; known.insert(from); return nil }
+        guesses[from, default: Guesses()].add(limit: 5); allGuesses.add(limit: 50)
         return "403 Forbidden"
+    }
+
+    /// The IPv4 address at the other end.
+    private static func address(_ fd: Int32) -> UInt32 {
+        var peer = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &peer) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getpeername(fd, $0, &size) } }
+        return peer.sin_addr.s_addr
     }
 
     private func stream(_ fd: Int32, _ fields: [String], _ isAndroidApp: Bool) {
@@ -230,9 +250,10 @@ final class StreamServer {
         if fields.contains("max=2160") { viewer.maxHeight = 2160 }
         if let width = fields.first(where: { $0.hasPrefix("px=") }).flatMap({ Int($0.dropFirst(3)) }) { viewer.width = width }
         let asksForPictures = fields.contains { $0.hasPrefix("px=") }, isOldApp = isAndroidApp && !asksForPictures
+        let from = Self.address(fd)
         lock.lock()
         if let kept { viewer.queue = [kept] }
-        var refusal = refusal(fields)
+        var refusal = refusal(fields, from)
         if refusal == nil { if viewers.count + oldApps >= Self.maxViewers { refusal = "503 Service Unavailable" } else if isOldApp { oldApps += 1 } else { viewers[key] = viewer } }
         lock.unlock()
         if let refusal { return reply(fd, refusal) }

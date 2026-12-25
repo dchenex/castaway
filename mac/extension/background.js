@@ -146,7 +146,7 @@ async function handle(message, tab) {
     await toApp('/film-end', seq);
   } else if (type === 'clear') {
     endFilm();
-    leaving = toApp('/clear', seq).then((r) => r.text()).then((answer) => { if (answer !== 'kept' && newest < seq) newest = seq; }); // a better copy of one that stays may still come
+    leaving = toApp('/clear', seq).then((r) => r.text()).then((answer) => { if (answer !== 'kept' && newest < seq) newest = seq; }).catch(() => {}); // a better copy of one that stays may still come. The app may be closed
     await leaving;
   } else if (type === 'details') {
     const p = await kept.get(identity(open.src || ''))?.photo.catch(() => null), size = p && await createImageBitmap(p).catch(() => null);
@@ -161,9 +161,12 @@ async function handle(message, tab) {
 let film = null;
 async function playFilm({ seq, srcs, time, playing, rate, silent }, tab) {
   const key = seq + srcs.join();
-  if (film?.key !== key) film = { key, seq, tab, ready: choose(srcs, tab) };
+  const before = film?.key === key ? film : null;
+  // If none could be read, perhaps the network was gone for a moment. Try again, but less and less often.
+  if (!before || (before.failed && Date.now() - before.failed > before.wait)) film = { key, seq, tab, wait: before ? Math.min(before.wait * 2, 60000) : 2000, ready: choose(srcs, tab) };
   const mine = film, best = await mine.ready;
-  if (!best || film !== mine) return;
+  if (!best) { mine.failed ??= Date.now(); return; }
+  if (film !== mine) return;
   const answer = await (await toApp('/film', seq, JSON.stringify({ source: identity(best.src), type: best.type, size: best.size, time, playing, rate, silent }))).text();
   if (film !== mine) return;
   if (!mine.feeding) { mine.feeding = true; feed(mine, best.src); }
